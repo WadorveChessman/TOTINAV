@@ -20,9 +20,36 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=JetBrains+Mono:wght@400;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   </head>
-  <body class="bg-slate-950 text-slate-100 antialiased selection:bg-amber-500/30">
+  <body style="background-color:#020617;color:#f1f5f9;" class="bg-slate-950 text-slate-100 antialiased selection:bg-amber-500/30">
     <div id="root"></div>
-    <script type="module" src="/src/main.tsx"></script>
+    <script type="module" src="/src/main.tsx" id="totinav-dev-entry"></script>
+    <!-- GH_PAGES_FALLBACK_START -->
+    <script>
+      (function () {
+        var booted = false;
+        function loadPrebuiltPagesApp() {
+          if (booted || window.__vite_plugin_react_preamble_installed__) return;
+          var root = document.getElementById('root');
+          if (root && root.childNodes.length > 0) return;
+          booted = true;
+          var css = document.createElement('link');
+          css.rel = 'stylesheet';
+          css.href = './pages-build/assets/totinav-app.css';
+          document.head.appendChild(css);
+          var script = document.createElement('script');
+          script.type = 'module';
+          script.src = './pages-build/assets/totinav-app.js';
+          document.body.appendChild(script);
+        }
+        var devScript = document.getElementById('totinav-dev-entry');
+        if (devScript) {
+          devScript.addEventListener('error', loadPrebuiltPagesApp);
+        }
+        window.addEventListener('DOMContentLoaded', function () {
+          setTimeout(loadPrebuiltPagesApp, 450);
+        });
+      })();
+    </script>
+    <!-- GH_PAGES_FALLBACK_END -->
   </body>
 </html>
-

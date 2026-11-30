@@ -5,7 +5,9 @@ import path from 'path';
 import {defineConfig} from 'vite';
 import {VitePWA} from 'vite-plugin-pwa';
 
-export default defineConfig(() => {
+export default defineConfig(({mode}) => {
+  const isPagesFallback = mode === 'pages';
+
   return {
     base: './',
     plugins: [
@@ -13,12 +15,19 @@ export default defineConfig(() => {
       tailwindcss(),
       VitePWA({
         registerType: 'autoUpdate',
-        includeAssets: ['icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png'],
+        includeAssets: [
+          'icon.svg',
+          'apple-touch-icon.png',
+          'pwa-192x192.png',
+          'pwa-512x512.png',
+          'pwa-maskable-512x512.png',
+        ],
         manifest: {
           id: './',
           name: 'TÒTINAV — Wout Lanmè Tòti a',
           short_name: 'TÒTINAV',
-          description: 'Simulation maritime haïtienne 2D entre l’Île de la Tortue et la Grande Terre.',
+          description:
+            'Simulation maritime haïtienne 2D entre l’Île de la Tortue et la Grande Terre.',
           theme_color: '#082f49',
           background_color: '#020617',
           display: 'standalone',
@@ -56,6 +65,14 @@ export default defineConfig(() => {
           type: 'module',
         },
       }),
+      // Remove the raw GitHub Pages fallback snippet from compiled dist/index.html
+      {
+        name: 'strip-raw-pages-fallback',
+        apply: 'build',
+        transformIndexHtml(html: string): string {
+          return html.replace(/<!-- GH_PAGES_FALLBACK_START -->[\s\S]*?<!-- GH_PAGES_FALLBACK_END -->/g, '');
+        },
+      },
       // Copies src/assets into dist/ so root-relative URLs like
       // "/src/assets/images/..." (e.g. generate_image output) still resolve
       // in production builds. Do not remove.
@@ -63,7 +80,7 @@ export default defineConfig(() => {
         name: 'copy-unbundled-src-assets',
         apply: 'build',
         closeBundle(error?: Error): void {
-          if (error) {
+          if (error || isPagesFallback) {
             return;
           }
           const distDir = path.resolve(__dirname, 'dist');
@@ -75,6 +92,24 @@ export default defineConfig(() => {
         },
       },
     ],
+    build: isPagesFallback
+      ? {
+          outDir: 'pages-build',
+          emptyOutDir: true,
+          rollupOptions: {
+            output: {
+              entryFileNames: 'assets/totinav-app.js',
+              chunkFileNames: 'assets/[name]-[hash].js',
+              assetFileNames: (assetInfo) => {
+                if (assetInfo.name && assetInfo.name.endsWith('.css')) {
+                  return 'assets/totinav-app.css';
+                }
+                return 'assets/[name]-[hash][extname]';
+              },
+            },
+          },
+        }
+      : undefined,
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),

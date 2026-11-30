@@ -5,7 +5,10 @@ import App from './App.tsx';
 import './index.css';
 
 try {
-  registerSW({ immediate: true });
+  registerSW({
+    immediate: true,
+    onRegisterError() {},
+  });
 } catch {
   // Service worker registration should never prevent the game from booting
 }
