@@ -10,6 +10,7 @@ import {
   Upload,
   Volume2,
 } from 'lucide-react';
+import captainPortraitImg from '../assets/images/totinav_captain_portrait_1796057775398.jpg';
 import { getBoatSpec } from '../game/data/boats';
 import { getRankForXP, MEDALS, RANKS } from '../game/data/levels';
 import { getPortById } from '../game/data/ports';
@@ -37,7 +38,7 @@ export const CareerAndMedalsView: React.FC<{ save: PlayerSaveData }> = ({ save }
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-4">
             <img
-              src="/src/assets/images/totinav_captain_portrait_1796057775398.jpg"
+              src={captainPortraitImg}
               alt="Portrait du capitaine"
               referrerPolicy="no-referrer"
               className="h-16 w-16 rounded-xl object-cover border border-amber-500/40"

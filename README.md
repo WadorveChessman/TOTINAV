@@ -78,9 +78,14 @@ npm run build
 
 ## Hébergement sur GitHub Pages
 
-1. Compiler la version de production : `npm run build`
-2. Déployer le dossier `dist/` sur la branche `gh-pages` (ou via GitHub Actions).
-3. Vérifier que le Service Worker et `manifest.webmanifest` sont servis en HTTPS.
+Le projet utilise `base: './'` dans `vite.config.ts` : tous les scripts, styles, images et fichiers PWA fonctionnent automatiquement dans n'importe quel sous-dossier GitHub Pages (`https://<utilisateur>.github.io/<depot>/`).
+
+**Méthode recommandée (automatique avec GitHub Actions) :**
+1. Poussez ce dépôt sur GitHub (branche `main`). Le workflow `.github/workflows/deploy.yml` est déjà inclus.
+2. Dans votre dépôt GitHub, ouvrez **Settings → Pages → Build and deployment → Source** et sélectionnez **GitHub Actions**.
+3. À chaque push sur `main`, GitHub compile `npm run build` et publie automatiquement le contenu du dossier `dist/`.
+
+> **Important :** Ne publiez pas la branche source brute (`Deploy from a branch -> main / (root)`) sans compilation : les navigateurs ne peuvent pas exécuter directement `src/main.tsx` (TypeScript/JSX), ce qui produirait une page blanche. Si vous déployez manuellement, exécutez `npm run build` puis publiez uniquement le contenu du dossier `dist/`.
 
 ## Installation sur Android (PWA)
 

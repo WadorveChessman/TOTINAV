@@ -11,6 +11,8 @@ import {
   Ship,
   Wrench,
 } from 'lucide-react';
+import captainPortraitImg from './assets/images/totinav_captain_portrait_1796057775398.jpg';
+import heroHarborImg from './assets/images/totinav_hero_harbor_1796057775335.jpg';
 import { CareerAndMedalsView, CreditsView, HistoryView, SettingsAndSaveView } from './components/CareerHistorySettingsViews';
 import { BoatSelectView, EquipmentView, WorkshopView } from './components/FleetWorkshopViews';
 import { InteractiveSeaMap } from './components/InteractiveSeaMap';
@@ -364,7 +366,7 @@ export default function App() {
       <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col">
         <div className="relative flex-1 flex items-center justify-center p-4 sm:p-8 overflow-hidden">
           <img
-            src="/src/assets/images/totinav_hero_harbor_1796057775335.jpg"
+            src={heroHarborImg}
             alt="Port de Basse-Terre sur l'Île de la Tortue"
             referrerPolicy="no-referrer"
             className="absolute inset-0 h-full w-full object-cover opacity-40"
@@ -468,7 +470,7 @@ export default function App() {
         >
           <div className="flex items-center gap-4">
             <img
-              src="/src/assets/images/totinav_captain_portrait_1796057775398.jpg"
+              src={captainPortraitImg}
               alt="Capitaine haïtien"
               referrerPolicy="no-referrer"
               className="h-16 w-16 rounded-xl object-cover border border-amber-500/40"
