@@ -1,11 +1,89 @@
-<div align="center">
+# TÒTINAV — Wout Lanmè Tòti a
 
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
+**Concept et création : ING. Worvensky-Wadson PIERRE**  
+*Simulation maritime haïtienne 2D entre l’Île de la Tortue et la Grande Terre.*  
+*« Chak vwayaj gen yon istwa, chak kapitèn gen yon misyon. »*
 
-  <h1>Built with AI Studio</h2>
+---
 
-  <p>The fastest path from prompt to production with Gemini.</p>
+## Présentation du jeu
 
-  <a href="https://aistudio.google.com/apps">Start building</a>
+**TÒTINAV** est un jeu vidéo indépendant 2D de simulation maritime, d’aventure, de commerce local et de gestion de flotte, consacré au patrimoine maritime de l’Île de la Tortue et du littoral Nord-Ouest / Nord d’Haïti.
 
-</div>
+Le joueur débute comme apprenti marin à **Basse-Terre** avec une **Petite Chaloupe Motorisée** et progresse à travers 7 rangs jusqu’au titre de **Maître navigateur de la Tortue**, en desservant 12 localités authentiques :
+
+- **Île de la Tortue** : Basse-Terre, Cayonne, Mahé, La Vallée, Pointe-Maçon, Aux Figuiers.
+- **Grande Terre** : Port-de-Paix, La Pointe, Saint-Louis-du-Nord, Anse-à-Foleur, Jean-Rabel, Cap-Haïtien.
+
+*Note historique et culturelle :* Les ports et repères côtiers s’inspirent de la géographie réelle du Nord-Ouest et du Nord d’Haïti ; les personnages rencontrés sur les quais et les missions sont des reconstitutions ludiques distinctes des faits historiques documentés.
+
+---
+
+## Architecture technique
+
+L’application est construite en **TypeScript / React / Vite / Tailwind CSS / HTML5 Canvas 2D / Web Audio API / LocalStorage / PWA (`vite-plugin-pwa`)**, sans backend obligatoire ni API payante :
+
+- `src/game/data/` : Géographie côtière (`ports.ts`, récifs, bancs de sable, courants), 8 embarcations traditionnelles et modernes (`boats.ts`), 15 produits commerciaux HTG (`goods.ts`), 10 équipements de sécurité (`equipment.ts`), 7 rangs & médailles (`levels.ts`), générateur des 8 catégories de missions (`missions.ts`).
+- `src/game/systems/` :
+  - `CameraSystem.ts` : Caméra Mode A (**Nord fixe**) et Mode B (**Caméra suivant le bateau**), rotation fluide `Q/E`, réinitialisation `R`, séparation stricte entre orientation caméra et physique du monde.
+  - `CompassSystem.ts` : Cap `0°–359°`, points cardinaux, relèvement et distance en milles nautiques.
+  - `BoatPhysics.ts` : Inertie, traînée hydrodynamique, gouvernail dépendant de la vitesse, dérive due au vent et aux courants, aérodynamique du voilier (`voilier_traditionnel`), consommation de carburant, stabilité et progression du chavirement.
+  - `WaveSystem.ts` : Grosses vagues mobiles (`DynamicWave`) avec détection d’impact de face (freinage & choc proue) ou de travers (roulis, déplacement de cargaison, risque de chavirement).
+  - `WeatherSystem.ts` : Simulation évolutive (vent, rafales, vagues, pluie, brouillard, éclairs), indice de risque multi-variables et alertes en temps réel.
+  - `CollisionManager.ts` : Détection multi-points de la coque contre côtes, récifs visibles et immergés, bancs de sable et débris, avec 4 niveaux de gravité (légère, sérieuse, **échouement irréversible**, **naufrage**).
+  - `SafetySystem.ts`, `EconomySystem.ts`, `ProgressionSystem.ts`, `WakeSystem.ts`.
+- `src/game/renderers/` : Rendu Canvas 2D détaillé des bateaux (coques, consoles, pare-brises, hors-bords, voiles animées, cargaisons, passagers, capitaine), océan dynamique et promenade portuaire animée avec PNJ.
+- `src/game/storage/SaveManager.ts` : Sauvegarde locale versionnée (`totinav_save_v2`) avec sauvegarde de secours avant migration, gestion des données corrompues, export/import JSON et réinitialisation confirmée.
+
+> **Important concernant LocalStorage :** La sauvegarde `LocalStorage` est propre au navigateur et à l’appareil utilisé. Pour transférer votre carrière entre plusieurs téléphones ou ordinateurs, utilisez la fonction **Exporter / Importer JSON** dans l’onglet *Paramètres & Sauvegarde*.
+
+---
+
+## Commandes de jeu
+
+### Ordinateur
+- `Flèche Haut` / `W` : Accélérer (ou border la voile)
+- `Flèche Bas` / `S` : Ralentir / marche arrière
+- `Flèche Gauche` / `Flèche Droite` : Gouverner à gauche / droite
+- `Espace` : Freinage d’urgence / mise en panne
+- `Q` / `E` : Pivoter la caméra à gauche / droite
+- `R` : Réinitialiser l’orientation de la caméra
+- `C` : Basculer entre **Nord fixe** et **Caméra suivant le bateau**
+- `F` : Utiliser le kit de réparation d’urgence en mer
+
+### Mobile & Tactile
+- **Joystick virtuel** à gauche pour la barre et l’allure
+- **Boutons tactiles** à droite pour accélérer, ralentir, pivoter la caméra, recentrer (`0°`), changer de mode caméra et abandonner volontairement
+
+---
+
+## Lancer le projet localement
+
+```bash
+npm install
+npm run dev
+```
+
+Puis ouvrir `http://localhost:3000`.
+
+### Exécuter les tests et vérifications
+
+```bash
+npm test
+npm run lint
+npm run build
+```
+
+---
+
+## Hébergement sur GitHub Pages
+
+1. Compiler la version de production : `npm run build`
+2. Déployer le dossier `dist/` sur la branche `gh-pages` (ou via GitHub Actions).
+3. Vérifier que le Service Worker et `manifest.webmanifest` sont servis en HTTPS.
+
+## Installation sur Android (PWA)
+
+1. Ouvrir le jeu dans Google Chrome sur Android.
+2. Appuyer sur le bouton **Installer l’app** intégré dans l’interface (ou sur le menu Chrome `⋮` → *Installer l’application*).
+3. Une fois installé, **TÒTINAV** fonctionne en mode autonome et **hors ligne** grâce au Service Worker Workbox.

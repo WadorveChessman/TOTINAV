@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="sea" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#082f49" />
+      <stop offset="60%" stop-color="#0c4a6e" />
+      <stop offset="100%" stop-color="#0d9488" />
+    </linearGradient>
+    <linearGradient id="gold" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#fbbf24" />
+      <stop offset="100%" stop-color="#d97706" />
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="96" fill="url(#sea)" />
+  <circle cx="256" cy="256" r="184" fill="none" stroke="url(#gold)" stroke-width="10" opacity="0.85" />
+  <circle cx="256" cy="256" r="164" fill="none" stroke="#38bdf8" stroke-width="3" stroke-dasharray="8 10" opacity="0.55" />
+  <!-- Compass rose points -->
+  <polygon points="256,82 272,146 256,134 240,146" fill="#fbbf24" />
+  <polygon points="256,430 272,366 256,378 240,366" fill="#94a3b8" />
+  <polygon points="82,256 146,240 134,256 146,272" fill="#94a3b8" />
+  <polygon points="430,256 366,240 378,256 366,272" fill="#94a3b8" />
+  <!-- Stylized Tortuga silhouette & sailboat -->
+  <path d="M128 310 Q256 268 384 310 Q364 334 256 334 Q148 334 128 310 Z" fill="#0f766e" opacity="0.6" />
+  <path d="M168 292 L344 292 L318 330 L194 330 Z" fill="#f8fafc" stroke="#082f49" stroke-width="6" />
+  <path d="M254 146 L254 286 L176 280 Z" fill="#fbbf24" />
+  <path d="M262 168 L328 280 L262 280 Z" fill="#f8fafc" />
+  <path d="M144 352 Q200 338 256 352 T368 352" fill="none" stroke="#5eead4" stroke-width="10" stroke-linecap="round" />
+</svg>
