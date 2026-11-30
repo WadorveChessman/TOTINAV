@@ -43,7 +43,13 @@ export const BoatSelectView: React.FC<FleetViewProps> = ({ save, onSelectBoat, o
                 <BoatPreviewCanvas spec={boat} />
                 <div>
                   <div className="text-xs text-slate-400">
-                    {boat.isModern ? 'Embarcation moderne' : 'Embarcation traditionnelle'} · Niv. {boat.unlockLevel}+
+                    {boat.isModern ? 'Moderne' : 'Traditionnel'} ·{' '}
+                    {boat.propulsion === 'sail'
+                      ? boat.hullCount === 2
+                        ? 'Catamaran à voile'
+                        : `Voilier ${boat.mastCount === 2 ? '2 mâts' : `${boat.sailAreaM2} m²`}`
+                      : `${boat.engineCount} moteur${boat.engineCount > 1 ? 's' : ''}`}{' '}
+                    · Niv. {boat.unlockLevel}+
                   </div>
                   <h3 className="mt-0.5 text-lg font-bold text-white">{boat.name}</h3>
                   <p className="text-xs text-amber-400/90">{boat.subtitle}</p>
@@ -52,8 +58,10 @@ export const BoatSelectView: React.FC<FleetViewProps> = ({ save, onSelectBoat, o
 
                 <div className="grid grid-cols-2 gap-2 text-xs font-mono tabular-nums">
                   <div className="rounded-lg bg-slate-950/70 px-2.5 py-1.5 border border-slate-800/80">
-                    <span className="text-slate-400 font-sans">Vitesse max</span>
-                    <div className="text-cyan-300 font-semibold">{boat.maxSpeedKnots} nds</div>
+                    <span className="text-slate-400 font-sans">Vitesse croisière</span>
+                    <div className="text-cyan-300 font-semibold">
+                      {boat.minCruiseKnots}–{boat.maxSpeedKnots} nds
+                    </div>
                   </div>
                   <div className="rounded-lg bg-slate-950/70 px-2.5 py-1.5 border border-slate-800/80">
                     <span className="text-slate-400 font-sans">Stabilité</span>

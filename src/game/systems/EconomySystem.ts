@@ -97,6 +97,8 @@ export function calculateFailureFinances(params: {
   cargoHold: CargoHoldEntry[];
   hasRadio: boolean;
   missionRewardHTG: number;
+  waveHeightM?: number;
+  distanceNm?: number;
 }): {
   repairCostHTG: number;
   rescueTowFeeHTG: number;
@@ -105,24 +107,43 @@ export function calculateFailureFinances(params: {
   netLossHTG: number;
 } {
   const { cause, boatSpec, boatState, cargoHold, hasRadio } = params;
+  const waveH = params.waveHeightM ?? 1.4;
+  const distNm = params.distanceNm ?? 2.0;
+
   const cargoValue = cargoHold.reduce(
     (s, c) => s + c.quantity * c.avgPurchasePriceHTG,
     0
   );
 
+  // Real repair cost reflects actual hull & engine damage rather than a static constant floor
   let repairCostHTG = calculateRepairCostHTG(boatSpec, boatState);
-  let rescueTowFeeHTG = cause === 'ABANDON_VOLONTAIRE' ? 0 : hasRadio ? 2200 : 3200;
+  const hullDmgRatio = Math.max(0.2, (100 - boatState.hullIntegrity) / 100);
+  const distanceFactor = Math.min(2.2, 0.75 + distNm * 0.16);
+  const seaSeverityFactor = Math.min(1.9, 0.8 + waveH * 0.32);
+  const massScale = Math.max(0.85, Math.min(2.4, boatSpec.massKg / 1400));
+
+  let rescueTowFeeHTG = 0;
   let lostCargoValueHTG = 0;
 
-  if (cause === 'NAUFRAGE_TEMPETE' || cause === 'CHAVIREMENT' || cause === 'COQUE_DETRUITE') {
-    repairCostHTG = Math.max(repairCostHTG, Math.round(boatSpec.maintenanceCostHTG * 2.4));
-    rescueTowFeeHTG = hasRadio ? 3500 : 5000;
-    lostCargoValueHTG = Math.round(cargoValue * 0.85);
+  if (cause === 'ABANDON_VOLONTAIRE') {
+    rescueTowFeeHTG = 0;
+    lostCargoValueHTG = 0;
+  } else if (cause === 'NAUFRAGE_TEMPETE' || cause === 'CHAVIREMENT' || cause === 'COQUE_DETRUITE') {
+    const salvageBase = Math.round(boatSpec.maintenanceCostHTG * (0.95 + hullDmgRatio * 1.45) * seaSeverityFactor);
+    repairCostHTG = Math.max(repairCostHTG, salvageBase);
+    const rawTow = (1800 + Math.round(distNm * 380 + waveH * 650)) * massScale;
+    rescueTowFeeHTG = Math.round((hasRadio ? rawTow * 0.68 : rawTow) / 50) * 50;
+    const cargoLossPct = Math.min(0.95, 0.55 + waveH * 0.12);
+    lostCargoValueHTG = Math.round(cargoValue * cargoLossPct);
   } else if (cause === 'ECHOUEMENT') {
-    repairCostHTG = Math.max(repairCostHTG, Math.round(boatSpec.maintenanceCostHTG * 1.9));
-    lostCargoValueHTG = Math.round(cargoValue * 0.45);
+    const groundingBase = Math.round(boatSpec.maintenanceCostHTG * (0.85 + hullDmgRatio * 1.15));
+    repairCostHTG = Math.max(repairCostHTG, groundingBase);
+    const rawTow = (1450 + Math.round(distNm * 310)) * massScale;
+    rescueTowFeeHTG = Math.round((hasRadio ? rawTow * 0.7 : rawTow) / 50) * 50;
+    lostCargoValueHTG = Math.round(cargoValue * (0.3 + hullDmgRatio * 0.25));
   } else if (cause === 'PANNE_CARBURANT') {
-    rescueTowFeeHTG = hasRadio ? 2000 : 3000;
+    const rawTow = (1200 + Math.round(distNm * 280)) * massScale;
+    rescueTowFeeHTG = Math.round((hasRadio ? rawTow * 0.65 : rawTow) / 50) * 50;
   }
 
   let insurancePayoutHTG = 0;

@@ -37,7 +37,14 @@ export type BoatCategory =
   | 'bateau_peche'
   | 'bateau_rapide'
   | 'bateau_commercial_moderne'
-  | 'grand_caboteur';
+  | 'grand_caboteur'
+  | 'voilier_plaisance'
+  | 'voilier_transport'
+  | 'voilier_sportif'
+  | 'catamaran_voile'
+  | 'voilier_croisiere';
+
+export type PointOfSail = 'vent_debout' | 'pres' | 'travers' | 'largue' | 'vent_arriere';
 
 export interface BoatSpec {
   id: BoatCategory;
@@ -49,9 +56,16 @@ export interface BoatSpec {
   propulsion: BoatPropulsion;
   lengthPx: number;
   widthPx: number;
+  massKg: number;
+  hullCount: 1 | 2;
+  mastCount: 0 | 1 | 2;
+  sailAreaM2: number;
+  windageFactor: number;
+  waveSensitivity: number;
   maxSpeedKnots: number;
-  acceleration: number; // knots/sec^2 feel
-  turnRateRad: number; // rad/sec at optimal speed
+  minCruiseKnots: number;
+  acceleration: number;
+  turnRateRad: number;
   waterDrag: number;
   stabilityRating: number; // 0..1 (higher = harder to capsize)
   hullResistance: number; // 0.5..2.0 (damage multiplier divisor)
@@ -328,14 +342,26 @@ export interface BoatNavState {
   vy: number;
   headingRad: number; // 0 = North (-Y in canvas), clockwise positive
   angularVel: number;
-  speedKnots: number;
+  speedKnots: number; // Speed Over Ground (SOG) for distance & UI
+  speedThroughWaterKnots?: number; // STW (water-relative)
+  speedOverGroundKnots?: number; // SOG (including currents & drift)
+  currentAssistKnots?: number;
   throttle: number; // -0.4 .. 1.0
+  rpmPct?: number; // 0..100 engine RPM %
   sailAngleRad: number;
+  sailTrimPct?: number; // 0..1 sail sheet trim (0 = choqué, 1 = bordé)
+  sailAreaPct?: number; // 0.4..1.0 reefing (1 = pleine toile)
+  pointOfSail?: PointOfSail;
+  relativeWindDeg?: number; // 0 = dead into wind, 90 = beam reach, 180 = downwind
+  sailEfficiencyPct?: number; // 0..120
+  isTacking?: boolean;
+  steeringDifficulty?: number; // 0..1
   rollRad: number; // visual & physics heel/roll angle
   pitchRad: number;
   heaveOffset: number;
   stabilityScore: number; // 0..100 (low = danger of capsize)
   capsizeProgress: number; // 0..1 (1 = capsized!)
+  capsizeRiskPct?: number; // 0..100 displayed risk gauge
   cargoShiftOffset: number; // -1..1 lateral shift caused by waves/impacts
   hullIntegrity: number;
   engineHealth: number;

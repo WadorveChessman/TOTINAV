@@ -1,6 +1,10 @@
 import { SEA_CURRENTS, UNITS_PER_NM } from '../data/ports';
 import { BoatNavState, BoatSpec, WeatherState } from '../types';
 import { normalizeAngleRad, shortestAngleDiffRad } from './CameraSystem';
+import { stepMotorPropulsion } from './MotorSystem';
+import { computePolarPointOfSailFactor, stepSailPropulsion } from './SailingSystem';
+import { evaluateContinuousWaveEffects } from './WavePhysics';
+import { computeRelativeWind, computeWindLeewayDrift } from './WindPhysics';
 
 export interface NavControlInput {
   accelerate: boolean;
@@ -8,6 +12,11 @@ export interface NavControlInput {
   turnLeft: boolean;
   turnRight: boolean;
   specialBrake: boolean;
+  /** Sail controls */
+  trimIn?: boolean;
+  trimOut?: boolean;
+  reefDown?: boolean;
+  reefUp?: boolean;
   /** Optional analog joystick vector in screen/camera space or direct steer/throttle */
   steerAxis?: number; // -1..1
   throttleAxis?: number; // -1..1
@@ -22,29 +31,23 @@ export interface PhysicsContext {
   hasPump: boolean;
   hasExtincteur: boolean;
   captainLevel: number;
+  timeSec?: number;
 }
 
-export function computeSailEfficiency(boatHeadingRad: number, windDirRad: number): number {
-  // windDirRad = direction wind blows TOWARDS.
-  // Relative angle between boat heading and wind blow vector:
-  // 0 = dead downwind (running) -> ~0.82 efficiency
-  // PI/2 = beam reach (vent de travers) -> 1.08 optimal efficiency!
-  // PI = dead into the wind (vent debout / "no-go zone") -> 0.18 minimal headway!
-  const rel = Math.abs(shortestAngleDiffRad(boatHeadingRad, windDirRad));
-  if (rel > Math.PI * 0.82) {
-    // Dead into the wind: sailboat stalls unless tacking
-    return 0.16;
+export function computeSailEfficiency(
+  boatHeadingRad: number,
+  windDirRad: number,
+  spec?: BoatSpec
+): number {
+  const rel = computeRelativeWind(boatHeadingRad, windDirRad);
+  if (spec) {
+    return computePolarPointOfSailFactor(rel.angleFromBowDeg, spec);
   }
-  if (rel >= Math.PI * 0.35 && rel <= Math.PI * 0.72) {
-    // Beam/broad reach: fastest point of sail!
-    return 1.12;
-  }
-  if (rel < Math.PI * 0.35) {
-    // Downwind running
-    return 0.85;
-  }
-  // Close-hauled
-  return 0.65;
+  if (rel.angleFromBowDeg < 34) return 0.16;
+  if (rel.angleFromBowDeg < 72) return 0.72;
+  if (rel.angleFromBowDeg < 115) return 1.1;
+  if (rel.angleFromBowDeg < 152) return 1.02;
+  return 0.84;
 }
 
 export function stepBoatPhysics(
@@ -58,6 +61,9 @@ export function stepBoatPhysics(
     state.vx *= Math.exp(-5 * dt);
     state.vy *= Math.exp(-5 * dt);
     state.speedKnots = 0;
+    state.speedThroughWaterKnots = 0;
+    state.speedOverGroundKnots = 0;
+    state.rpmPct = 0;
     return;
   }
 
@@ -65,70 +71,93 @@ export function stepBoatPhysics(
   const maxAllowedWeight = Math.max(1, spec.maxCargoKg + spec.maxPassengers * 72);
   const actualWeight = ctx.cargoWeightKg + ctx.passengerCount * 72;
   const loadRatio = actualWeight / maxAllowedWeight; // >1 means overloaded!
-  const overloadPenalty = loadRatio > 1 ? Math.max(0.55, 1 - (loadRatio - 1) * 0.65) : 1 - loadRatio * 0.15;
+  const overloadPenalty = loadRatio > 1 ? Math.max(0.55, 1 - (loadRatio - 1) * 0.65) : 1 - loadRatio * 0.14;
+  const tNow = ctx.timeSec ?? (typeof performance !== 'undefined' ? performance.now() * 0.001 : 0);
 
-  // Throttle control (progressive, realistic inertia)
-  const engineBoost = 1 + ctx.engineUpgradeLevel * 0.1;
-  if (input.throttleAxis !== undefined && Math.abs(input.throttleAxis) > 0.05) {
-    state.throttle += (input.throttleAxis - state.throttle) * Math.min(1, dt * 3.5);
-  } else {
-    if (input.accelerate) {
+  // Mass + load inertia factor (heavier ships accelerate & decelerate more gradually)
+  const totalMassKg = spec.massKg + actualWeight;
+  const massInertiaFactor = Math.max(0.45, Math.min(1.25, 1500 / Math.max(600, totalMassKg)));
+
+  // 1. Controls: Throttle (motor) OR Sail Trim + Reefing (sail)
+  if (spec.propulsion === 'motor') {
+    if (input.throttleAxis !== undefined && Math.abs(input.throttleAxis) > 0.05) {
+      state.throttle += (input.throttleAxis - state.throttle) * Math.min(1, dt * 3.5);
+    } else if (input.accelerate) {
       state.throttle = Math.min(1, state.throttle + dt * 0.85);
     } else if (input.brake) {
       state.throttle = Math.max(-0.35, state.throttle - dt * 1.1);
     } else if (input.specialBrake) {
-      state.throttle *= Math.exp(-3.5 * dt);
+      state.throttle *= Math.exp(-3.8 * dt);
     } else {
-      // Throttle coasts gently down if no input? No—real boats hold throttle lever or ease gently; let's ease gently so keyboard release slows gradually with water inertia
-      state.throttle *= Math.exp(-0.45 * dt);
+      // Gentle throttle coast-down so inertia carries the hull smoothly
+      state.throttle *= Math.exp(-0.32 * dt);
     }
-  }
-
-  // Fuel & engine check for motorized vessels
-  let effectivePower = state.throttle;
-  if (spec.propulsion === 'motor') {
-    if (state.fuelL <= 0) {
-      state.fuelL = 0;
-      effectivePower = 0;
-      state.engineStalled = true;
-    } else if (state.engineStalled) {
-      effectivePower = 0;
-    } else {
-      // Fuel consumption proportional to throttle & load
-      const burnPerSec = (spec.fuelBurnLPerMin / 60) * (0.15 + Math.abs(state.throttle) * 0.85) * (1 + loadRatio * 0.25);
-      state.fuelL = Math.max(0, state.fuelL - burnPerSec * dt);
-
-      // Engine wear / overheat risk when pushing full throttle in storms with damaged engine
-      if (Math.abs(state.throttle) > 0.9 && weather.seaState === 'tempete') {
-        const wearRate = ctx.hasExtincteur ? 0.25 : 0.55;
-        state.engineHealth = Math.max(0, state.engineHealth - wearRate * dt);
-        if (state.engineHealth < 15 && Math.random() < 0.08 * dt) {
-          state.engineStalled = true;
-          state.lastImpactMsg = 'Panne moteur due à la surcharge en tempête !';
-        }
-      }
-      // Damaged engine reduces top power
-      effectivePower *= 0.45 + 0.55 * (state.engineHealth / 100);
-    }
-  }
-
-  // Sailboat aerodynamics vs Motor propulsion
-  let targetSpeedKnots = 0;
-  if (spec.propulsion === 'sail') {
-    const sailEff = computeSailEfficiency(state.headingRad, weather.windDirRad);
-    const windBonus = Math.min(1.35, Math.max(0.35, weather.windSpeedKmh / 24));
-    const sailTrim = Math.max(0, state.throttle); // throttle controls sail sheet / trim!
-    targetSpeedKnots = spec.maxSpeedKnots * sailEff * windBonus * (0.25 + 0.75 * sailTrim) * overloadPenalty;
-
-    // Animate boom / sail angle smoothly toward leeward side of wind
-    const relWind = shortestAngleDiffRad(state.headingRad, weather.windDirRad);
-    const desiredBoom = Math.max(-1.15, Math.min(1.15, relWind * 0.55));
-    state.sailAngleRad += (desiredBoom - state.sailAngleRad) * Math.min(1, dt * 3.0);
   } else {
-    targetSpeedKnots = spec.maxSpeedKnots * engineBoost * effectivePower * overloadPenalty;
+    // Sailboat controls: sheet trim & reefing
+    if (state.sailTrimPct === undefined) {
+      state.sailTrimPct = computeRelativeWind(state.headingRad, weather.windDirRad).optimalTrimPct;
+    }
+    if (state.sailAreaPct === undefined) {
+      state.sailAreaPct = 1.0;
+    }
+
+    if (input.trimIn) {
+      state.sailTrimPct = Math.min(1, state.sailTrimPct + dt * 0.55);
+    } else if (input.trimOut) {
+      state.sailTrimPct = Math.max(0, state.sailTrimPct - dt * 0.55);
+    } else if (input.accelerate) {
+      // Gently assist trim toward optimal angle when captain pushes forward input
+      const opt = computeRelativeWind(state.headingRad, weather.windDirRad).optimalTrimPct;
+      state.sailTrimPct += (opt - state.sailTrimPct) * Math.min(1, dt * 1.6);
+      state.throttle = Math.min(1, state.throttle + dt * 0.8);
+    } else if (input.brake || input.specialBrake) {
+      // Spill wind (choquer en grand / ralentir)
+      state.sailTrimPct = Math.max(0.05, state.sailTrimPct - dt * 0.75);
+      state.throttle = Math.max(0, state.throttle - dt * 1.2);
+    }
+
+    if (input.reefDown) {
+      state.sailAreaPct = Math.max(0.4, state.sailAreaPct - dt * 0.55);
+    } else if (input.reefUp) {
+      state.sailAreaPct = Math.min(1.0, state.sailAreaPct + dt * 0.55);
+    }
   }
 
-  // Rudder / steering depends on water flow over rudder & boat turn rate
+  // 2. Continuous directional wave effects
+  const currentStw = state.speedThroughWaterKnots ?? state.speedKnots;
+  const waveEffects = evaluateContinuousWaveEffects(state.headingRad, currentStw, spec, weather, tNow);
+  state.steeringDifficulty = Number(waveEffects.steeringDifficulty.toFixed(2));
+
+  // 3. Differentiated Propulsion (Motor vs Sail)
+  let targetSpeedKnots = 0;
+  let effectivePower = 0;
+  let sailHeelTorqueRad = 0;
+
+  if (spec.propulsion === 'motor') {
+    const motorRes = stepMotorPropulsion(
+      state,
+      spec,
+      weather,
+      waveEffects,
+      {
+        loadRatio,
+        overloadPenalty,
+        engineUpgradeLevel: ctx.engineUpgradeLevel,
+        hasExtincteur: ctx.hasExtincteur,
+      },
+      dt
+    );
+    targetSpeedKnots = motorRes.targetSpeedKnots;
+    effectivePower = motorRes.effectivePower;
+  } else {
+    state.rpmPct = 0;
+    const sailRes = stepSailPropulsion(state, spec, weather, waveEffects, overloadPenalty, dt);
+    targetSpeedKnots = sailRes.targetSpeedKnots;
+    effectivePower = sailRes.sailEfficiencyPct / 100;
+    sailHeelTorqueRad = sailRes.heelTorqueFromSailRad;
+  }
+
+  // 4. Rudder & Steering (affected by speed over rudder, load, and wave perturbation)
   let steerInput = 0;
   if (input.steerAxis !== undefined && Math.abs(input.steerAxis) > 0.05) {
     steerInput = Math.max(-1, Math.min(1, input.steerAxis));
@@ -137,14 +166,16 @@ export function stepBoatPhysics(
     if (input.turnRight) steerInput += 1;
   }
 
-  const speedFlowFactor = 0.32 + 0.68 * Math.min(1, Math.abs(state.speedKnots) / Math.max(4, spec.maxSpeedKnots * 0.5));
+  const speedFlowFactor =
+    0.34 + 0.66 * Math.min(1, Math.abs(currentStw) / Math.max(4, spec.maxSpeedKnots * 0.45));
   const heavySteerDamping = loadRatio > 1 ? 0.72 : 1.0;
-  const targetAngVel = steerInput * spec.turnRateRad * speedFlowFactor * heavySteerDamping;
+  const waveSteerLoss = 1 - waveEffects.steeringDifficulty * 0.35;
+  const targetAngVel =
+    steerInput * spec.turnRateRad * speedFlowFactor * heavySteerDamping * waveSteerLoss + waveEffects.yawPerturbation;
   state.angularVel += (targetAngVel - state.angularVel) * Math.min(1, dt * 6.0);
   state.headingRad = normalizeAngleRad(state.headingRad + state.angularVel * dt);
 
-  // Convert target speed (knots) -> world units/sec
-  // 1 knot = 1 NM/hour. For exciting playable pacing, 1 sim-second ≈ 16 real-world maritime seconds
+  // 5. Hydrodynamics: Water velocity (STW) vs Sea currents & Wind leeway (SOG)
   const SIM_TIME_SCALE = 18;
   const knotsToWorldPerSec = (UNITS_PER_NM / 3600) * SIM_TIME_SCALE;
 
@@ -154,84 +185,155 @@ export function stepBoatPhysics(
   const desiredVx = forwardX * targetSpeedKnots * knotsToWorldPerSec;
   const desiredVy = forwardY * targetSpeedKnots * knotsToWorldPerSec;
 
-  // Acceleration vs water drag inertia
-  const accelRate = (Math.abs(effectivePower) > 0.05 ? spec.acceleration * 0.55 : spec.waterDrag * 1.1) * dt;
+  const hasActiveDrive =
+    spec.propulsion === 'motor' ? Math.abs(effectivePower) > 0.05 : Math.abs(targetSpeedKnots) > 0.6;
+  const accelRate =
+    (hasActiveDrive ? spec.acceleration * 0.52 * massInertiaFactor : spec.waterDrag * 0.72 * massInertiaFactor) * dt;
   const blend = Math.min(1, accelRate);
   state.vx += (desiredVx - state.vx) * blend;
   state.vy += (desiredVy - state.vy) * blend;
 
-  // Lateral keel resistance (boats slide sideways much less than forward, creating realistic drift/leeway)
+  // Extra hydrodynamic braking if specialBrake (Space) is pressed
+  if (input.specialBrake) {
+    const brakeDecay = Math.exp(-1.6 * dt);
+    state.vx *= brakeDecay;
+    state.vy *= brakeDecay;
+  }
+
+  // Lateral keel resistance (catamarans & keels track straighter with less sideslip)
   const rightX = Math.cos(state.headingRad);
   const rightY = Math.sin(state.headingRad);
   const lateralVel = state.vx * rightX + state.vy * rightY;
-  const keelGrip = Math.exp(-3.4 * dt);
+  const keelCoeff = spec.hullCount === 2 ? 4.4 : spec.propulsion === 'sail' ? 3.9 : 3.2;
+  const keelGrip = Math.exp(-keelCoeff * dt);
   state.vx -= rightX * lateralVel * (1 - keelGrip);
   state.vy -= rightY * lateralVel * (1 - keelGrip);
 
-  // Wind leeway & sea currents
-  const windPush = (weather.windSpeedKmh / 35) * (spec.propulsion === 'sail' ? 6.5 : 4.2);
-  let driftVx = Math.sin(weather.windDirRad) * windPush;
-  let driftVy = -Math.cos(weather.windDirRad) * windPush;
+  // Wind leeway + sea currents
+  const windDrift = computeWindLeewayDrift(
+    spec,
+    weather.windSpeedKmh,
+    weather.windDirRad,
+    state.headingRad,
+    state.sailAreaPct ?? 1.0
+  );
+  let driftVx = windDrift.driftVx;
+  let driftVy = windDrift.driftVy;
+  let currentVx = 0;
+  let currentVy = 0;
 
   for (const cur of SEA_CURRENTS) {
     const d = Math.hypot(state.x - cur.x, state.y - cur.y);
     if (d < cur.radius) {
       const falloff = 1 - d / cur.radius;
       const curVel = cur.speedKnots * knotsToWorldPerSec * falloff;
-      driftVx += Math.sin(cur.dirRad) * curVel;
-      driftVy += -Math.cos(cur.dirRad) * curVel;
+      currentVx += Math.sin(cur.dirRad) * curVel;
+      currentVy += -Math.cos(cur.dirRad) * curVel;
     }
   }
+  driftVx += currentVx;
+  driftVy += currentVy;
 
   state.x += (state.vx + driftVx) * dt;
   state.y += (state.vy + driftVy) * dt;
 
-  state.speedKnots = Math.hypot(state.vx, state.vy) / knotsToWorldPerSec;
+  // Distinguish Speed Through Water (STW) vs Speed Over Ground (SOG)
+  const stwKnots = Math.hypot(state.vx, state.vy) / knotsToWorldPerSec;
+  const sogKnots = Math.hypot(state.vx + driftVx, state.vy + driftVy) / knotsToWorldPerSec;
+  const currentVectorAlongHeading =
+    (currentVx * forwardX + currentVy * forwardY) / knotsToWorldPerSec;
 
-  // Dynamic stability, heel/roll & capsize calculation
-  const beamWindFactor = Math.abs(Math.sin(shortestAngleDiffRad(state.headingRad, weather.windDirRad)));
-  const windHeel = (weather.windSpeedKmh / 60) * beamWindFactor * (1.15 - spec.stabilityRating * 0.65);
-  const turnHeel = state.angularVel * (state.speedKnots / Math.max(8, spec.maxSpeedKnots)) * 0.14;
-  const cargoShiftPenalty = Math.abs(state.cargoShiftOffset) * 28;
-  const overloadPenaltyStab = loadRatio > 1 ? (loadRatio - 1) * 55 : 0;
-  const pumpBonus = ctx.hasPump ? 10 : 0;
-  const expBonus = Math.min(12, (ctx.captainLevel - 1) * 2);
+  state.speedThroughWaterKnots = Number(stwKnots.toFixed(2));
+  state.speedOverGroundKnots = Number(sogKnots.toFixed(2));
+  state.currentAssistKnots = Number(currentVectorAlongHeading.toFixed(2));
+  state.speedKnots = sogKnots;
 
-  // Wave swell rolling & heave
-  const swellFreq = 1.6 + weather.waveHeightM * 0.45;
-  const tNow = performance.now() * 0.001;
-  const ambientRoll = Math.sin(tNow * swellFreq) * (weather.waveHeightM * 0.065) * (1.15 - spec.stabilityRating * 0.5);
-  state.heaveOffset = Math.sin(tNow * (swellFreq * 1.15)) * Math.min(4.5, weather.waveHeightM * 1.5);
+  // 6. Roll, Pitch, Heave & Realistic Multi-Factor Stability / Capsize Physics
+  const windHeel =
+    (weather.windSpeedKmh / 68) * windDrift.beamWindFactor * (1.05 - spec.stabilityRating * 0.65);
+  const turnHeel =
+    state.angularVel * (stwKnots / Math.max(8, spec.maxSpeedKnots)) * (spec.hullCount === 2 ? 0.08 : 0.14);
+  const swellFreq = 1.55 + weather.waveHeightM * 0.42;
+  const ambientRoll =
+    Math.sin(tNow * swellFreq) * (weather.waveHeightM * 0.048) * (1.08 - spec.stabilityRating * 0.5);
+  state.heaveOffset = Math.sin(tNow * (swellFreq * 1.15)) * Math.min(4.5, weather.waveHeightM * 1.45);
 
-  const targetRoll = turnHeel + windHeel * 0.3 + state.cargoShiftOffset * 0.25 + ambientRoll;
+  const targetRoll =
+    turnHeel +
+    windHeel * 0.24 +
+    sailHeelTorqueRad +
+    waveEffects.rollTorqueRad +
+    state.cargoShiftOffset * 0.24 +
+    ambientRoll;
   state.rollRad += (targetRoll - state.rollRad) * Math.min(1, dt * 4.2);
-  state.pitchRad *= Math.exp(-3.2 * dt);
+  state.pitchRad += (waveEffects.pitchBiasRad - state.pitchRad) * Math.min(1, dt * 2.8);
 
-  // Compute instantaneous stability score 0..100
+  // Calibrated multi-factor stability score (0..100):
+  // Calm & moderate seas (<1.5m, <38 km/h) keep well-loaded intact vessels solidly stable (~55..90%)!
+  const baseHullStab = 48 + spec.stabilityRating * 42 + ctx.hullUpgradeLevel * 2.5;
+  const pumpBonus = ctx.hasPump ? 8 : 0;
+  const expBonus = Math.min(10, (ctx.captainLevel - 1) * 2);
+  const reefingBonus =
+    spec.propulsion === 'sail' && weather.windSpeedKmh > 30
+      ? (1 - (state.sailAreaPct ?? 1.0)) * 18
+      : 0;
+
+  const waveHeightPenalty = Math.max(0, weather.waveHeightM - 0.8) * (10.5 * spec.waveSensitivity);
+  const beamWavePenalty = waveEffects.beamExposure * Math.max(0, weather.waveHeightM - 1.1) * 9.0;
+  const highWindPenalty =
+    weather.windSpeedKmh > 38
+      ? (weather.windSpeedKmh - 38) * (spec.propulsion === 'sail' ? 0.65 * (state.sailAreaPct ?? 1) : 0.48)
+      : 0;
+  const excessSpeedRoughSeaPenalty =
+    weather.waveHeightM > 1.55
+      ? Math.max(0, stwKnots / Math.max(8, waveEffects.usableMaxSpeedKnots) - 0.78) * 32
+      : 0;
+  const heelPenalty = Math.max(0, Math.abs(state.rollRad) - 0.16) * 28;
+  const cargoShiftPenalty = Math.abs(state.cargoShiftOffset) * 24;
+  const overloadStabPenalty =
+    loadRatio > 1 ? (loadRatio - 1) * 44 : Math.max(0, loadRatio - 0.85) * 10;
+  const hullDamagePenalty = (100 - state.hullIntegrity) * 0.22;
+
   const rawStability =
-    spec.stabilityRating * 95 +
+    baseHullStab +
     pumpBonus +
-    expBonus -
-    weather.waveHeightM * 11 -
-    (weather.windSpeedKmh > 35 ? (weather.windSpeedKmh - 35) * 0.7 : 0) -
-    Math.abs(state.rollRad) * 55 -
+    expBonus +
+    reefingBonus -
+    waveHeightPenalty -
+    beamWavePenalty -
+    highWindPenalty -
+    excessSpeedRoughSeaPenalty -
+    heelPenalty -
     cargoShiftPenalty -
-    overloadPenaltyStab -
-    (100 - state.hullIntegrity) * 0.25;
+    overloadStabPenalty -
+    hullDamagePenalty;
 
   state.stabilityScore = Math.max(0, Math.min(100, Math.round(rawStability)));
 
-  // Capsize progression when stability is critically low (< 22)
-  if (state.stabilityScore < 22) {
-    const dangerRate = ((22 - state.stabilityScore) / 22) * 0.28;
+  // Progressive capsize buildup when stability < 28 (gives clear time & warnings to slow/turn/reef!)
+  if (state.stabilityScore < 28) {
+    const dangerRate = ((28 - state.stabilityScore) / 28) * 0.16;
     state.capsizeProgress = Math.min(1, state.capsizeProgress + dangerRate * dt);
     if (state.capsizeProgress >= 1) {
       state.sunk = true;
-      state.lastImpactMsg = 'Le bateau a chaviré sous la violence de la mer !';
+      // Apply realistic structural hull & engine damage upon capsize!
+      const rawHullLoss =
+        (42 + weather.waveHeightM * 11 + Math.min(20, stwKnots * 0.75)) / Math.max(0.75, spec.hullResistance);
+      const boundedLoss = Math.max(35, Math.min(state.hullIntegrity - 8, Math.round(rawHullLoss)));
+      state.hullIntegrity = Math.max(8, Math.round(state.hullIntegrity - boundedLoss));
+      if (spec.propulsion === 'motor') {
+        state.engineHealth = Math.max(12, Math.round(state.engineHealth - (24 + weather.waveHeightM * 7)));
+      }
+      state.damageFlash = 1.0;
+      state.lastImpactMsg = 'Chavirement ! La coque a subi de lourds dégâts sous les déferlantes.';
     }
   } else {
-    state.capsizeProgress = Math.max(0, state.capsizeProgress - 0.14 * dt);
+    state.capsizeProgress = Math.max(0, state.capsizeProgress - 0.18 * dt);
   }
+
+  // Capsize risk % gauge combines current capsize progress + low-stability threat
+  const instRisk = state.stabilityScore < 55 ? ((55 - state.stabilityScore) / 55) * 70 : 0;
+  state.capsizeRiskPct = Math.round(Math.min(100, Math.max(state.capsizeProgress * 100, instRisk)));
 
   if (state.damageFlash > 0) {
     state.damageFlash = Math.max(0, state.damageFlash - dt * 2.2);

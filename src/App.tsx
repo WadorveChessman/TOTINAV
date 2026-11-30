@@ -156,9 +156,9 @@ export default function App() {
     const boatSpec = getBoatSpec(cloned.selectedBoatId);
     const ownedBoat = cloned.ownedBoats[cloned.selectedBoatId];
 
-    ownedBoat.hullIntegrity = payload.finalHull;
-    ownedBoat.engineHealth = payload.finalEngine;
-    ownedBoat.fuelL = payload.finalFuelL;
+    ownedBoat.hullIntegrity = Math.max(0, Math.min(100, payload.finalHull));
+    ownedBoat.engineHealth = Math.max(0, Math.min(100, payload.finalEngine));
+    ownedBoat.fuelL = Math.max(0, payload.finalFuelL);
 
     if (payload.success) {
       cloned.currentPortId = destinationPortId;
@@ -190,7 +190,7 @@ export default function App() {
       const newMedals = checkAndUnlockMedals(cloned);
 
       recordVoyage(cloned, {
-        id: `v_${Date.now()}`,
+        id: `v_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
         dateISO: new Date().toISOString(),
         originPortId: originId,
         destinationPortId,
@@ -230,8 +230,19 @@ export default function App() {
         leveledUpTo: prog.leveledUpTo,
       });
     } else {
-      // Failure or Voluntary Abort
       const cause = payload.failureCause ?? 'ECHOUEMENT';
+      const isCapsizeOrWreck =
+        cause === 'NAUFRAGE_TEMPETE' || cause === 'CHAVIREMENT' || cause === 'COQUE_DETRUITE';
+
+      // Ensure capsizes / groundings reflect real structural hull damage (never 0%)
+      if (isCapsizeOrWreck && ownedBoat.hullIntegrity > 65) {
+        ownedBoat.hullIntegrity = Math.max(15, Math.round(52 - payload.maxWaveHeightM * 8));
+      } else if (cause === 'ECHOUEMENT' && ownedBoat.hullIntegrity > 75) {
+        ownedBoat.hullIntegrity = Math.max(18, Math.round(ownedBoat.hullIntegrity * 0.55));
+      }
+
+      const hullDamagePct = Math.max(0, Math.round(100 - ownedBoat.hullIntegrity));
+
       const finances = calculateFailureFinances({
         cause,
         boatSpec,
@@ -239,6 +250,8 @@ export default function App() {
         cargoHold: cloned.cargoHold,
         hasRadio: cloned.equipmentIds.includes('radio'),
         missionRewardHTG: selectedMission?.rewardHTG ?? 0,
+        waveHeightM: payload.maxWaveHeightM,
+        distanceNm: payload.distanceNm,
       });
 
       cloned.stats.voyagesWithoutAccident = 0;
@@ -252,16 +265,15 @@ export default function App() {
         repLost = 12;
         headline = 'ÉCHEC DE MISSION — ÉCHOUEMENT';
         explanation =
-          'Votre embarcation a heurté un récif. La coque est gravement endommagée. Votre voyage est terminé.';
-        ownedBoat.hullIntegrity = Math.min(ownedBoat.hullIntegrity, 22);
-      } else if (cause === 'NAUFRAGE_TEMPETE' || cause === 'CHAVIREMENT' || cause === 'COQUE_DETRUITE') {
-        repLost = 16;
-        headline = 'ÉCHEC DE MISSION — TEMPÊTE & NAUFRAGE';
+          'Votre embarcation a heurté un récif. La coque est endommagée et nécessite une inspection à l’atelier.';
+      } else if (isCapsizeOrWreck) {
+        repLost = 15;
+        headline = 'ÉCHEC DE MISSION — CHAVIREMENT / AVARIE';
         explanation =
-          'Les conditions météorologiques ou les avaries ont dépassé les capacités de votre embarcation. Vous avez perdu le contrôle et chaviré.';
-        ownedBoat.hullIntegrity = 15;
-        ownedBoat.engineHealth = Math.max(15, ownedBoat.engineHealth - 45);
-        // Severe cargo loss
+          'La combinaison des vagues, du vent et de la gîte a provoqué un chavirement. La coque a encaissé de sérieux dégâts.';
+        if (boatSpec.propulsion === 'motor') {
+          ownedBoat.engineHealth = Math.max(12, Math.min(ownedBoat.engineHealth, 65));
+        }
         cloned.cargoHold = [];
       } else if (cause === 'PANNE_CARBURANT') {
         repLost = 8;
@@ -275,22 +287,23 @@ export default function App() {
 
       applyCareerProgression(cloned, 0, -repLost);
 
+      const accidentId = `acc_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
       recordAccident(cloned, {
-        id: `acc_${Date.now()}`,
+        id: accidentId,
         dateISO: new Date().toISOString(),
         originPortId: originId,
         destinationPortId,
         boatId: cloned.selectedBoatId,
         weatherSummary: payload.weatherSummary,
         cause,
-        hullDamagePct: Math.max(0, 100 - payload.finalHull),
+        hullDamagePct,
         financialLossHTG: finances.netLossHTG + finances.lostCargoValueHTG,
         reputationLost: repLost,
         outcome: payload.abandoned ? 'abandon' : 'echec',
       });
 
       recordVoyage(cloned, {
-        id: `v_${Date.now()}`,
+        id: `v_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
         dateISO: new Date().toISOString(),
         originPortId: originId,
         destinationPortId,
@@ -429,7 +442,7 @@ export default function App() {
               <div className="font-semibold text-sm text-white">Ce qui vous attend en mer</div>
               <div className="space-y-2 leading-relaxed">
                 <p>• 12 localités authentiques de la Tortue au Cap-Haïtien.</p>
-                <p>• 8 embarcations détaillées : chaloupes, voiliers à voile réactive et vedettes modernes.</p>
+                <p>• 13 embarcations détaillées : chaloupes, voiliers modernes, catamaran et vedettes rapides.</p>
                 <p>• Caméra Nord fixe ou rotative suivant le bateau, boussole et mini-carte.</p>
                 <p>• Récifs, échouement, grosses vagues de travers, chavirement et économie HTG.</p>
               </div>

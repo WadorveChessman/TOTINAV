@@ -5,11 +5,14 @@ import {
   Compass,
   Flag,
   Fuel,
+  Gauge,
+  Navigation2,
   RotateCcw,
   RotateCw,
   ShieldAlert,
-  Wrench,
+  Waves,
   Wind,
+  Wrench,
 } from 'lucide-react';
 import { audioEngine } from '../game/audio/AudioEngine';
 import { getBoatSpec } from '../game/data/boats';
@@ -21,11 +24,12 @@ import { renderOceanBase, renderWeatherOverlay, renderWorldOceanDetails } from '
 import { NavControlInput, stepBoatPhysics } from '../game/systems/BoatPhysics';
 import { CameraSystem } from '../game/systems/CameraSystem';
 import { resolveHullCollision } from '../game/systems/CollisionManager';
-import { computeBearingRad, computeDistanceNm } from '../game/systems/CompassSystem';
+import { computeBearingRad, computeDistanceNm, getCardinalLabel, radToDeg360 } from '../game/systems/CompassSystem';
 import { getCargoTotalWeight } from '../game/systems/EconomySystem';
 import { WakeSystem } from '../game/systems/WakeSystem';
 import { WaveSystem } from '../game/systems/WaveSystem';
 import { WeatherSystem } from '../game/systems/WeatherSystem';
+import { kmhToKnots, knotsToKmh, POINT_OF_SAIL_LABELS } from '../game/systems/WindPhysics';
 import {
   BoatNavState,
   CameraMode,
@@ -34,6 +38,7 @@ import {
   Mission,
   NpcVessel,
   PlayerSaveData,
+  PointOfSail,
   WeatherState,
 } from '../game/types';
 import { MarineCompass, NorthFixedMiniMap } from './CompassAndMiniMap';
@@ -48,6 +53,7 @@ export interface VoyageFinishPayload {
   distanceNm: number;
   durationSec: number;
   maxSeaStateReached: WeatherState['seaState'];
+  maxWaveHeightM: number;
   rescuedVessel: boolean;
   weatherSummary: string;
 }
@@ -79,6 +85,7 @@ export const NavigationScene: React.FC<NavigationSceneProps> = ({
   const boatSpec = getBoatSpec(save.selectedBoatId);
   const ownedBoat = save.ownedBoats[save.selectedBoatId];
   const cargoKg = getCargoTotalWeight(save.cargoHold);
+  const totalLoadKg = cargoKg + passengersCount * 72;
   const cargoUnitsCount = save.cargoHold.reduce((s, c) => s + c.quantity, 0);
   const hasGps = save.equipmentIds.includes('gps');
   const hasPump = save.equipmentIds.includes('pompe');
@@ -95,12 +102,23 @@ export const NavigationScene: React.FC<NavigationSceneProps> = ({
     y: originPort.y,
     headingRad: computeBearingRad(originPort.x, originPort.y, destPort.x, destPort.y),
     camRotRad: 0,
-    speedKnots: 0,
+    stwKnots: 0,
+    sogKnots: 0,
+    currentAssistKnots: 0,
+    rpmPct: 0,
+    sailTrimPct: 62,
+    sailAreaPct: 100,
+    sailEfficiencyPct: 100,
+    pointOfSail: 'travers' as PointOfSail,
+    relativeWindDeg: 90,
+    isTacking: false,
     hull: ownedBoat.hullIntegrity,
     engine: ownedBoat.engineHealth,
     fuelL: ownedBoat.fuelL,
     stability: 90,
+    capsizeRiskPct: 0,
     windKmh: initialWeather.windSpeedKmh,
+    windKnots: Number(kmhToKnots(initialWeather.windSpeedKmh).toFixed(1)),
     windDirRad: initialWeather.windDirRad,
     waveM: initialWeather.waveHeightM,
     seaState: initialWeather.seaState,
@@ -114,13 +132,16 @@ export const NavigationScene: React.FC<NavigationSceneProps> = ({
     elapsedSec: 0,
   });
 
-  // Mutable simulation refs for 60fps loop
   const keysRef = useRef<Record<string, boolean>>({});
   const touchButtonsRef = useRef({
     accel: false,
     brake: false,
     camLeft: false,
     camRight: false,
+    trimIn: false,
+    trimOut: false,
+    reefDown: false,
+    reefUp: false,
   });
   const joystickRef = useRef({ active: false, dx: 0, dy: 0, startX: 0, startY: 0, curX: 0, curY: 0 });
   const cameraRef = useRef<CameraSystem>(new CameraSystem());
@@ -132,13 +153,25 @@ export const NavigationScene: React.FC<NavigationSceneProps> = ({
     headingRad: computeBearingRad(originPort.x, originPort.y, destPort.x, destPort.y),
     angularVel: 0,
     speedKnots: 0,
+    speedThroughWaterKnots: 0,
+    speedOverGroundKnots: 0,
+    currentAssistKnots: 0,
     throttle: 0,
-    sailAngleRad: 0.2,
+    rpmPct: 0,
+    sailAngleRad: 0.25,
+    sailTrimPct: 0.62,
+    sailAreaPct: 1.0,
+    pointOfSail: 'travers',
+    relativeWindDeg: 90,
+    sailEfficiencyPct: 90,
+    isTacking: false,
+    steeringDifficulty: 0,
     rollRad: 0,
     pitchRad: 0,
     heaveOffset: 0,
     stabilityScore: 88,
     capsizeProgress: 0,
+    capsizeRiskPct: 0,
     cargoShiftOffset: 0,
     hullIntegrity: ownedBoat.hullIntegrity,
     engineHealth: ownedBoat.engineHealth,
@@ -168,7 +201,6 @@ export const NavigationScene: React.FC<NavigationSceneProps> = ({
     cam.setMode(cameraMode);
   }, []);
 
-  // Keyboard bindings & background auto-pause
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       keysRef.current[e.code] = true;
@@ -222,7 +254,16 @@ export const NavigationScene: React.FC<NavigationSceneProps> = ({
     onCameraModeChange(next);
   };
 
-  // Main requestAnimationFrame loop
+  const handleToggleReefStep = (delta: number) => {
+    const b = boatRef.current;
+    const cur = b.sailAreaPct ?? 1.0;
+    b.sailAreaPct = Math.max(0.4, Math.min(1.0, Number((cur + delta).toFixed(2))));
+    b.lastImpactMsg =
+      delta < 0
+        ? `Voilure réduite à ${Math.round(b.sailAreaPct * 100)}% (prise de ris)`
+        : `Voilure hissée à ${Math.round(b.sailAreaPct * 100)}%`;
+  };
+
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -234,7 +275,6 @@ export const NavigationScene: React.FC<NavigationSceneProps> = ({
     const waveSystem = new WaveSystem();
     const wakeSystem = new WakeSystem();
 
-    // Populate floating hazards & NPC vessels
     const hazards: FloatingHazard[] = Array.from({ length: 8 }, (_, idx) => ({
       id: idx + 1,
       x: 900 + ((idx * 430) % (WORLD_WIDTH - 1400)),
@@ -304,6 +344,7 @@ export const NavigationScene: React.FC<NavigationSceneProps> = ({
     let failureDelayTimer = -1;
     let pendingFailureCause: FailureCause | null = null;
     let maxSeaState: WeatherState['seaState'] = initialWeather.seaState;
+    let maxWaveHeightM = initialWeather.waveHeightM;
     let rescuedVessel = false;
     let prevX = boatRef.current.x;
     let prevY = boatRef.current.y;
@@ -335,16 +376,16 @@ export const NavigationScene: React.FC<NavigationSceneProps> = ({
       if (!pausedRef.current && !finishedRef.current) {
         elapsedSec += dt;
 
-        // Manual camera rotation (Q / E or mobile rotate buttons)
+        // Manual camera rotation (J/L, [/], or on-screen rotate buttons — keeping Q free for AZERTY left rudder!)
         const camRotSpeed = 1.65;
-        if (keysRef.current['KeyQ'] || touchButtonsRef.current.camLeft) {
+        if (keysRef.current['KeyJ'] || keysRef.current['BracketLeft'] || touchButtonsRef.current.camLeft) {
           cam.rotateManual(-camRotSpeed * dt);
         }
-        if (keysRef.current['KeyE'] || touchButtonsRef.current.camRight) {
+        if (keysRef.current['KeyL'] || keysRef.current['BracketRight'] || touchButtonsRef.current.camRight) {
           cam.rotateManual(camRotSpeed * dt);
         }
 
-        // Boat controls
+        // Boat controls (supports Arrows + WASD + AZERTY ZQSD + Virtual Joystick + Sail Trim/Reef)
         const joy = joystickRef.current;
         let steerAxis: number | undefined;
         let throttleAxis: number | undefined;
@@ -353,21 +394,33 @@ export const NavigationScene: React.FC<NavigationSceneProps> = ({
           throttleAxis = Math.max(-0.4, Math.min(1, -joy.dy));
         }
         if (touchButtonsRef.current.accel) throttleAxis = 1;
-        if (touchButtonsRef.current.brake) throttleAxis = -0.3;
+        if (touchButtonsRef.current.brake) throttleAxis = -0.35;
 
         const input: NavControlInput = {
-          accelerate: Boolean(keysRef.current['ArrowUp'] || keysRef.current['KeyW'] || touchButtonsRef.current.accel),
-          brake: Boolean(keysRef.current['ArrowDown'] || keysRef.current['KeyS'] || touchButtonsRef.current.brake),
-          turnLeft: Boolean(keysRef.current['ArrowLeft'] || keysRef.current['KeyA']),
+          accelerate: Boolean(
+            keysRef.current['ArrowUp'] ||
+              keysRef.current['KeyW'] ||
+              keysRef.current['KeyZ'] ||
+              touchButtonsRef.current.accel
+          ),
+          brake: Boolean(
+            keysRef.current['ArrowDown'] || keysRef.current['KeyS'] || touchButtonsRef.current.brake
+          ),
+          turnLeft: Boolean(
+            keysRef.current['ArrowLeft'] || keysRef.current['KeyA'] || keysRef.current['KeyQ']
+          ),
           turnRight: Boolean(keysRef.current['ArrowRight'] || keysRef.current['KeyD']),
           specialBrake: Boolean(keysRef.current['Space']),
+          trimIn: Boolean(keysRef.current['KeyI'] || touchButtonsRef.current.trimIn),
+          trimOut: Boolean(keysRef.current['KeyU'] || touchButtonsRef.current.trimOut),
+          reefDown: Boolean(keysRef.current['KeyO'] || touchButtonsRef.current.reefDown),
+          reefUp: Boolean(keysRef.current['KeyP'] || touchButtonsRef.current.reefUp),
           steerAxis,
           throttleAxis,
         };
 
         const loadRatio =
-          (cargoKg + passengersCount * 72) /
-          Math.max(1, boatSpec.maxCargoKg + boatSpec.maxPassengers * 72);
+          totalLoadKg / Math.max(1, boatSpec.maxCargoKg + boatSpec.maxPassengers * 72);
 
         const weather = weatherSystem.update(dt, difficulty, {
           boat: boatSpec,
@@ -381,6 +434,9 @@ export const NavigationScene: React.FC<NavigationSceneProps> = ({
         if (order[weather.seaState] > order[maxSeaState]) {
           maxSeaState = weather.seaState;
         }
+        if (weather.waveHeightM > maxWaveHeightM) {
+          maxWaveHeightM = weather.waveHeightM;
+        }
         if (weather.lightningFlash > 0.92) {
           audioEngine.playThunder();
         }
@@ -389,7 +445,6 @@ export const NavigationScene: React.FC<NavigationSceneProps> = ({
         }
         prevAlertCount = weather.alerts.length;
 
-        // Update traveling hazards & NPCs
         for (const h of hazards) {
           h.x += h.vx * dt;
           h.y += h.vy * dt;
@@ -411,7 +466,7 @@ export const NavigationScene: React.FC<NavigationSceneProps> = ({
           }
         }
 
-        // Physics step
+        // Physics step (differentiated propulsion, waves, wind, STW vs SOG)
         stepBoatPhysics(
           boat,
           input,
@@ -425,15 +480,15 @@ export const NavigationScene: React.FC<NavigationSceneProps> = ({
             hasPump,
             hasExtincteur,
             captainLevel: save.level,
+            timeSec: elapsedSec,
           },
           dt
         );
 
-        // Dynamic wave impacts (head-on vs broadside)
         const waveImpact = waveSystem.update(dt, boat, boatSpec, weather, hasPump);
         if (waveImpact.impacted) {
           if (waveImpact.speedPenaltyKnots > 0) {
-            const slowScale = Math.max(0.25, 1 - waveImpact.speedPenaltyKnots / Math.max(8, boat.speedKnots));
+            const slowScale = Math.max(0.28, 1 - waveImpact.speedPenaltyKnots / Math.max(8, boat.speedKnots));
             boat.vx *= slowScale;
             boat.vy *= slowScale;
           }
@@ -449,7 +504,6 @@ export const NavigationScene: React.FC<NavigationSceneProps> = ({
           }
         }
 
-        // Collision checks (reefs, shores, sandbars, floating objects, docking)
         const collision = resolveHullCollision(
           boat,
           boatSpec,
@@ -466,7 +520,6 @@ export const NavigationScene: React.FC<NavigationSceneProps> = ({
           boat.lastImpactMsg = collision.message;
           audioEngine.playSuccess();
         }
-
         if (collision.hullDamagePct > 0) {
           audioEngine.playCollision();
         }
@@ -477,14 +530,12 @@ export const NavigationScene: React.FC<NavigationSceneProps> = ({
           boat.lastImpactMsg = collision.message;
         }
 
-        // Check fuel depletion immobilization
-        if (boatSpec.propulsion === 'motor' && boat.fuelL <= 0 && boat.speedKnots < 0.4 && failureDelayTimer < 0) {
+        if (boatSpec.propulsion === 'motor' && boat.fuelL <= 0 && (boat.speedThroughWaterKnots ?? boat.speedKnots) < 0.4 && failureDelayTimer < 0) {
           pendingFailureCause = 'PANNE_CARBURANT';
           failureDelayTimer = 1.6;
           boat.lastImpactMsg = 'Réservoir à sec ! Le bateau dérive sans propulsion.';
         }
 
-        // Check grounding or sinking/capsize failure
         if ((boat.grounded || boat.sunk) && failureDelayTimer < 0) {
           pendingFailureCause =
             collision.failureCause ?? (boat.capsizeProgress >= 1 ? 'CHAVIREMENT' : 'NAUFRAGE_TEMPETE');
@@ -492,14 +543,10 @@ export const NavigationScene: React.FC<NavigationSceneProps> = ({
           audioEngine.playCollision();
         }
 
-        // Check medical time limit if expired
-        if (mission?.timeLimitSec && elapsedSec > mission.timeLimitSec && failureDelayTimer < 0) {
-          // Still allow finishing or penalize? Let's warn clearly, or fail if far over limit
-          if (elapsedSec > mission.timeLimitSec + 35) {
-            pendingFailureCause = 'ABANDON_VOLONTAIRE';
-            failureDelayTimer = 1.0;
-            boat.lastImpactMsg = 'Délai critique d’évacuation médicale dépassé.';
-          }
+        if (mission?.timeLimitSec && elapsedSec > mission.timeLimitSec + 35 && failureDelayTimer < 0) {
+          pendingFailureCause = 'ABANDON_VOLONTAIRE';
+          failureDelayTimer = 1.0;
+          boat.lastImpactMsg = 'Délai critique d’évacuation médicale dépassé.';
         }
 
         if (failureDelayTimer >= 0) {
@@ -515,14 +562,14 @@ export const NavigationScene: React.FC<NavigationSceneProps> = ({
               distanceNm: Number(totalDistanceNm.toFixed(2)),
               durationSec: Math.round(elapsedSec),
               maxSeaStateReached: maxSeaState,
+              maxWaveHeightM: Number(maxWaveHeightM.toFixed(1)),
               rescuedVessel,
-              weatherSummary: `${weather.seaState} (${Math.round(weather.windSpeedKmh)} km/h)`,
+              weatherSummary: `${weather.seaState} (${Math.round(weather.windSpeedKmh)} km/h · ${weather.waveHeightM.toFixed(1)}m)`,
             });
             return;
           }
         }
 
-        // Check arrival at destination port!
         if (collision.dockedPortId === destinationPortId) {
           if (mission?.category === 'secours' && !rescuedVessel) {
             boat.lastImpactMsg = 'Port atteint, mais l’embarcation en détresse n’a pas encore été assistée !';
@@ -537,29 +584,30 @@ export const NavigationScene: React.FC<NavigationSceneProps> = ({
               distanceNm: Number(totalDistanceNm.toFixed(2)),
               durationSec: Math.round(elapsedSec),
               maxSeaStateReached: maxSeaState,
+              maxWaveHeightM: Number(maxWaveHeightM.toFixed(1)),
               rescuedVessel,
-              weatherSummary: `${weather.seaState} (${Math.round(weather.windSpeedKmh)} km/h)`,
+              weatherSummary: `${weather.seaState} (${Math.round(weather.windSpeedKmh)} km/h · ${weather.waveHeightM.toFixed(1)}m)`,
             });
             return;
           }
         }
 
-        // Distance traveled
         totalDistanceNm += computeDistanceNm(prevX, prevY, boat.x, boat.y);
         prevX = boat.x;
         prevY = boat.y;
 
-        // Wake & Camera updates
         wakeSystem.update(dt, boat, boatSpec);
         cam.update(boat.x, boat.y, boat.headingRad, dt);
+
+        // Sound engine responds to actual RPM % for motorboats
+        const rpmFraction = (boat.rpmPct ?? Math.abs(boat.throttle) * 100) / 100;
         audioEngine.updateNavigationSound(
-          boat.throttle,
+          rpmFraction,
           boatSpec.propulsion === 'motor',
           weather.waveHeightM,
           true
         );
 
-        // Throttled HUD sync (~10 Hz) so React renders smoothly without frame drops
         hudTimer += dt;
         if (hudTimer >= 0.1) {
           hudTimer = 0;
@@ -568,12 +616,23 @@ export const NavigationScene: React.FC<NavigationSceneProps> = ({
             y: boat.y,
             headingRad: boat.headingRad,
             camRotRad: cam.rotationRad,
-            speedKnots: boat.speedKnots,
+            stwKnots: boat.speedThroughWaterKnots ?? boat.speedKnots,
+            sogKnots: boat.speedOverGroundKnots ?? boat.speedKnots,
+            currentAssistKnots: boat.currentAssistKnots ?? 0,
+            rpmPct: boat.rpmPct ?? 0,
+            sailTrimPct: Math.round((boat.sailTrimPct ?? 0.6) * 100),
+            sailAreaPct: Math.round((boat.sailAreaPct ?? 1.0) * 100),
+            sailEfficiencyPct: boat.sailEfficiencyPct ?? 0,
+            pointOfSail: boat.pointOfSail ?? 'travers',
+            relativeWindDeg: boat.relativeWindDeg ?? 90,
+            isTacking: Boolean(boat.isTacking),
             hull: Math.round(boat.hullIntegrity),
             engine: Math.round(boat.engineHealth),
             fuelL: Number(boat.fuelL.toFixed(1)),
             stability: boat.stabilityScore,
+            capsizeRiskPct: boat.capsizeRiskPct ?? 0,
             windKmh: Math.round(weather.windSpeedKmh),
+            windKnots: Number(kmhToKnots(weather.windSpeedKmh).toFixed(1)),
             windDirRad: weather.windDirRad,
             waveM: Number(weather.waveHeightM.toFixed(1)),
             seaState: weather.seaState,
@@ -589,7 +648,6 @@ export const NavigationScene: React.FC<NavigationSceneProps> = ({
         }
       }
 
-      // ---- RENDER PASS ----
       const weather = weatherSystem.state;
       renderOceanBase(ctx, viewW, viewH, weather);
 
@@ -631,12 +689,12 @@ export const NavigationScene: React.FC<NavigationSceneProps> = ({
       distanceNm: 0,
       durationSec: hud.elapsedSec,
       maxSeaStateReached: hud.seaState,
+      maxWaveHeightM: hud.waveM,
       rescuedVessel: hud.rescued,
-      weatherSummary: `${hud.seaState} (${hud.windKmh} km/h)`,
+      weatherSummary: `${hud.seaState} (${hud.windKmh} km/h · ${hud.waveM}m)`,
     });
   };
 
-  // Virtual joystick touch handlers
   const handleJoyStart = (e: React.TouchEvent | React.MouseEvent) => {
     const pt = 'touches' in e ? e.touches[0] : e;
     joystickRef.current = {
@@ -673,17 +731,20 @@ export const NavigationScene: React.FC<NavigationSceneProps> = ({
     tempete: 'Tempête',
   };
 
+  const headingDeg = radToDeg360(hud.headingRad);
+  const windDeg = radToDeg360(hud.windDirRad);
+  const sogKmh = Math.round(knotsToKmh(hud.sogKnots));
   const showTouch = save.settings.showTouchControls !== 'off';
+  const isSailboat = boatSpec.propulsion === 'sail';
 
   return (
     <div className="relative h-screen w-screen overflow-hidden bg-slate-950 select-none">
-      {/* Main Canvas Viewport */}
       <canvas ref={canvasRef} className="block h-full w-full touch-none-canvas" />
 
-      {/* Top Navigation Telemetry Bar */}
-      <div className="pointer-events-none fixed inset-x-0 top-0 z-20 flex flex-wrap items-start justify-between gap-2 p-2.5 sm:p-4">
-        {/* Left: Compass + Speed + Destination */}
-        <div className="pointer-events-auto flex flex-wrap items-center gap-2">
+      {/* Modern Captain's Top Telemetry Dashboard */}
+      <div className="pointer-events-none fixed inset-x-0 top-0 z-20 flex flex-wrap items-start justify-between gap-2 p-2 sm:p-3.5">
+        {/* Left: Marine Compass + Speed (STW/SOG) + Heading + Destination */}
+        <div className="pointer-events-auto flex flex-wrap items-start gap-2">
           <MarineCompass
             boatHeadingRad={hud.headingRad}
             cameraRotationRad={hud.camRotRad}
@@ -691,58 +752,123 @@ export const NavigationScene: React.FC<NavigationSceneProps> = ({
             bearingToDestRad={hud.bearingRad}
           />
 
-          <div className="rounded-xl border border-slate-700/70 bg-slate-950/85 px-3 py-2 backdrop-blur-md">
-            <div className="flex items-baseline gap-3">
+          <div className="rounded-xl border border-slate-700/75 bg-slate-950/88 px-3 py-2 backdrop-blur-md shadow-xl">
+            <div className="flex items-center gap-3">
               <div>
-                <div className="text-[11px] text-slate-400">Vitesse</div>
-                <div className="font-mono text-base font-bold text-cyan-300 tabular-nums">
-                  {hud.speedKnots.toFixed(1)} <span className="text-xs font-normal text-slate-400">nds</span>
+                <div className="text-[10px] uppercase tracking-wider text-slate-400">Vitesse fond (SOG)</div>
+                <div className="font-mono text-base font-bold text-cyan-300 tabular-nums leading-tight">
+                  {hud.sogKnots.toFixed(1)} <span className="text-[11px] font-normal text-slate-400">nds</span>{' '}
+                  <span className="text-[11px] font-normal text-slate-400">({sogKmh} km/h)</span>
+                </div>
+                <div className="text-[10px] font-mono text-slate-400 tabular-nums">
+                  Surface: {hud.stwKnots.toFixed(1)} nds
+                  {Math.abs(hud.currentAssistKnots) >= 0.2 && (
+                    <span className={hud.currentAssistKnots > 0 ? ' text-emerald-400' : ' text-amber-400'}>
+                      {' '}· Courant {hud.currentAssistKnots > 0 ? '+' : ''}{hud.currentAssistKnots.toFixed(1)}
+                    </span>
+                  )}
                 </div>
               </div>
-              <div className="h-7 w-px bg-slate-800" />
+
+              <div className="h-9 w-px bg-slate-800" />
+
               <div>
-                <div className="text-[11px] text-slate-400">Destination · {destPort.name}</div>
-                <div className="font-mono text-base font-bold text-amber-400 tabular-nums">
-                  {hud.distNm.toFixed(1)} <span className="text-xs font-normal text-slate-400">NM</span>
+                <div className="text-[10px] uppercase tracking-wider text-slate-400">Cap · {destPort.name}</div>
+                <div className="font-mono text-base font-bold text-amber-400 tabular-nums leading-tight">
+                  {String(headingDeg).padStart(3, '0')}° {getCardinalLabel(headingDeg)}
+                </div>
+                <div className="text-[10px] font-mono text-slate-300 tabular-nums">
+                  Restant: {hud.distNm.toFixed(1)} NM
                 </div>
               </div>
             </div>
           </div>
         </div>
 
-        {/* Center/Right: Vessel Health, Sea State & North-Fixed Mini-Map */}
+        {/* Right: Vessel Propulsion / Sail Telemetry + Environment + North-Fixed Mini-Map */}
         <div className="pointer-events-auto flex items-start gap-2">
-          <div className="hidden md:flex items-center gap-3 rounded-xl border border-slate-700/70 bg-slate-950/85 px-3.5 py-2 backdrop-blur-md text-xs">
-            <div>
-              <span className="text-slate-400">Coque</span>
-              <div className={`font-mono font-bold tabular-nums ${hud.hull < 40 ? 'text-red-400' : 'text-emerald-400'}`}>
-                {hud.hull}%
-              </div>
-            </div>
-            <div>
-              <span className="text-slate-400">Stabilité</span>
-              <div className={`font-mono font-bold tabular-nums ${hud.stability < 35 ? 'text-red-400' : 'text-sky-300'}`}>
-                {hud.stability}%
-              </div>
-            </div>
-            {boatSpec.propulsion === 'motor' ? (
+          <div className="hidden lg:flex flex-col gap-1.5 rounded-xl border border-slate-700/75 bg-slate-950/88 px-3.5 py-2 backdrop-blur-md text-xs shadow-xl">
+            {/* Row 1: Vessel Systems */}
+            <div className="flex items-center gap-3.5">
               <div>
-                <span className="text-slate-400 flex items-center gap-1"><Fuel className="w-3 h-3" /> Gaz</span>
-                <div className={`font-mono font-bold tabular-nums ${hud.fuelL < 12 ? 'text-amber-400' : 'text-slate-100'}`}>
-                  {hud.fuelL} L
-                </div>
+                <span className="text-[10px] text-slate-400 block">Coque</span>
+                <span className={`font-mono font-bold tabular-nums ${hud.hull < 40 ? 'text-red-400' : 'text-emerald-400'}`}>
+                  {hud.hull}%
+                </span>
               </div>
-            ) : (
               <div>
-                <span className="text-slate-400 flex items-center gap-1"><Wind className="w-3 h-3" /> Voile</span>
-                <div className="font-mono font-semibold text-amber-300">Active</div>
+                <span className="text-[10px] text-slate-400 block">Stabilité / Risque</span>
+                <span className={`font-mono font-bold tabular-nums ${hud.stability < 38 ? 'text-red-400' : 'text-sky-300'}`}>
+                  {hud.stability}%{' '}
+                  <span className={`text-[10px] ${hud.capsizeRiskPct >= 40 ? 'text-rose-400' : 'text-slate-400'}`}>
+                    ({hud.capsizeRiskPct}%)
+                  </span>
+                </span>
               </div>
-            )}
-            <div>
-              <span className="text-slate-400">{seaLabels[hud.seaState]}</span>
-              <div className="font-mono font-semibold text-slate-200 tabular-nums">
-                {hud.windKmh} km/h · {hud.waveM} m
-              </div>
+
+              {!isSailboat ? (
+                <>
+                  <div>
+                    <span className="text-[10px] text-slate-400 flex items-center gap-1">
+                      <Gauge className="w-3 h-3 text-cyan-400" /> Régime
+                    </span>
+                    <span className="font-mono font-bold text-cyan-300 tabular-nums">{hud.rpmPct}%</span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] text-slate-400 block">Moteur</span>
+                    <span className={`font-mono font-bold tabular-nums ${hud.engine < 40 ? 'text-red-400' : 'text-slate-200'}`}>
+                      {hud.engine}%
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] text-slate-400 flex items-center gap-1">
+                      <Fuel className="w-3 h-3 text-amber-400" /> Carburant
+                    </span>
+                    <span className={`font-mono font-bold tabular-nums ${hud.fuelL < 12 ? 'text-amber-400' : 'text-slate-100'}`}>
+                      {hud.fuelL} L
+                    </span>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div>
+                    <span className="text-[10px] text-slate-400 flex items-center gap-1">
+                      <Wind className="w-3 h-3 text-cyan-300" /> Allure ({hud.relativeWindDeg}°)
+                    </span>
+                    <span className="font-semibold text-amber-300">
+                      {hud.isTacking ? 'Virement de bord' : POINT_OF_SAIL_LABELS[hud.pointOfSail]}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] text-slate-400 block">Voile / Voilure</span>
+                    <span className="font-mono font-bold text-cyan-300 tabular-nums">
+                      {hud.sailTrimPct}% · {hud.sailAreaPct}%
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] text-slate-400 block">Efficacité</span>
+                    <span className={`font-mono font-bold tabular-nums ${hud.sailEfficiencyPct < 35 ? 'text-amber-400' : 'text-emerald-400'}`}>
+                      {hud.sailEfficiencyPct}%
+                    </span>
+                  </div>
+                </>
+              )}
+            </div>
+
+            {/* Row 2: Wind, Waves & Cargo */}
+            <div className="flex items-center justify-between gap-4 border-t border-slate-800/90 pt-1 text-[11px] font-mono tabular-nums text-slate-300">
+              <span className="flex items-center gap-1.5">
+                <Navigation2
+                  className="w-3 h-3 text-sky-400"
+                  style={{ transform: `rotate(${windDeg}deg)` }}
+                />
+                Vent {hud.windKnots} nds ({hud.windKmh} km/h) {getCardinalLabel(windDeg)}
+              </span>
+              <span className="flex items-center gap-1">
+                <Waves className="w-3 h-3 text-cyan-400" />
+                {seaLabels[hud.seaState]} · {hud.waveM} m
+              </span>
+              <span>Charge {totalLoadKg} kg</span>
             </div>
           </div>
 
@@ -757,26 +883,28 @@ export const NavigationScene: React.FC<NavigationSceneProps> = ({
         </div>
       </div>
 
-      {/* Compact Mobile Stats Pill-Free Row below Top Bar */}
-      <div className="pointer-events-none fixed inset-x-0 top-[116px] z-20 flex justify-center px-3 md:hidden">
-        <div className="flex items-center gap-3 rounded-lg border border-slate-800 bg-slate-950/85 px-3 py-1 text-[11px] font-mono tabular-nums backdrop-blur-sm">
+      {/* Compact Mobile / Tablet Telemetry Row */}
+      <div className="pointer-events-none fixed inset-x-0 top-[116px] z-20 flex justify-center px-2 lg:hidden">
+        <div className="flex flex-wrap items-center justify-center gap-x-2.5 gap-y-0.5 rounded-lg border border-slate-800 bg-slate-950/88 px-3 py-1 text-[11px] font-mono tabular-nums backdrop-blur-sm">
           <span className={hud.hull < 40 ? 'text-red-400' : 'text-emerald-400'}>Coque {hud.hull}%</span>
-          <span className="text-slate-600">·</span>
-          <span className={hud.stability < 35 ? 'text-red-400' : 'text-sky-300'}>Stab {hud.stability}%</span>
-          <span className="text-slate-600">·</span>
-          <span className="text-slate-200">{hud.windKmh} km/h / {hud.waveM}m</span>
-          {boatSpec.propulsion === 'motor' && (
+          <span className={hud.stability < 38 ? 'text-red-400' : 'text-sky-300'}>Stab {hud.stability}%</span>
+          <span className="text-slate-200">{hud.windKnots}nds / {hud.waveM}m</span>
+          {!isSailboat ? (
             <>
-              <span className="text-slate-600">·</span>
+              <span className="text-cyan-300">RPM {hud.rpmPct}%</span>
               <span className="text-amber-300">{hud.fuelL}L</span>
             </>
+          ) : (
+            <span className="text-amber-300">
+              {POINT_OF_SAIL_LABELS[hud.pointOfSail].split(' ')[0]} · Eff {hud.sailEfficiencyPct}% · Ris {hud.sailAreaPct}%
+            </span>
           )}
         </div>
       </div>
 
-      {/* Dynamic Weather & Reef Hazard Alerts (top-center, unobtrusive) */}
+      {/* Dynamic Weather & Reef Hazard Alerts */}
       {(hud.reefWarning || hud.alerts.length > 0 || hud.impactBanner) && (
-        <div className="pointer-events-none fixed inset-x-0 top-24 sm:top-20 z-20 flex flex-col items-center gap-1.5 px-4">
+        <div className="pointer-events-none fixed inset-x-0 top-36 sm:top-24 z-20 flex flex-col items-center gap-1.5 px-4">
           {hud.reefWarning && (
             <div className="flex items-center gap-2 rounded-lg border border-red-500/60 bg-red-950/90 px-3 py-1.5 text-xs font-semibold text-red-200 shadow-lg">
               <AlertTriangle className="w-4 h-4 text-red-400 shrink-0" />
@@ -800,9 +928,8 @@ export const NavigationScene: React.FC<NavigationSceneProps> = ({
         </div>
       )}
 
-      {/* Bottom Controls: Left Touch Joystick + Right Camera / Throttle / Action Controls */}
+      {/* Bottom Controls: Left Touch Joystick + Right Camera / Propulsion / Sail Controls */}
       <div className="pointer-events-none fixed inset-x-0 bottom-0 z-20 flex items-end justify-between p-3 sm:p-5 pb-safe">
-        {/* Left: Virtual Joystick (touch/drag) + Desktop Hint */}
         <div className="pointer-events-auto flex flex-col items-start gap-2">
           {showTouch && (
             <div
@@ -822,12 +949,13 @@ export const NavigationScene: React.FC<NavigationSceneProps> = ({
               </span>
             </div>
           )}
-          <div className="hidden lg:block rounded-lg border border-slate-800 bg-slate-950/75 px-2.5 py-1.5 text-[11px] text-slate-400">
-            Flèches : Naviguer · Q/E : Tourner caméra · R : Réinitialiser · C : Mode caméra · Espace : Freiner
+          <div className="hidden lg:block rounded-lg border border-slate-800 bg-slate-950/80 px-2.5 py-1.5 text-[11px] text-slate-400">
+            {isSailboat
+              ? 'Flèches/ZQSD/WASD : Barre · U/I : Choquer/Border voile · O/P : Ris · J/L : Caméra · C : Mode · Espace : Ralentir'
+              : 'Flèches/ZQSD/WASD : Naviguer · J/L : Tourner caméra · R : Réinitialiser · C : Mode caméra · Espace : Freiner'}
           </div>
         </div>
 
-        {/* Right: Camera Mode, Rotation, Throttle, Repair & Abort */}
         <div className="pointer-events-auto flex flex-col items-end gap-2">
           {/* Camera Controls */}
           <div className="flex items-center gap-1.5 rounded-xl border border-slate-700/70 bg-slate-950/85 p-1.5 backdrop-blur-md">
@@ -839,7 +967,7 @@ export const NavigationScene: React.FC<NavigationSceneProps> = ({
               onTouchStart={() => (touchButtonsRef.current.camLeft = true)}
               onTouchEnd={() => (touchButtonsRef.current.camLeft = false)}
               className="min-h-[40px] min-w-[40px] rounded-lg bg-slate-800/90 p-2 text-slate-200 hover:bg-slate-700 active:scale-95"
-              title="Pivoter caméra gauche (Q)"
+              title="Pivoter caméra gauche (J)"
               aria-label="Pivoter caméra gauche"
             >
               <RotateCcw className="w-4 h-4 mx-auto" />
@@ -860,7 +988,7 @@ export const NavigationScene: React.FC<NavigationSceneProps> = ({
               onTouchStart={() => (touchButtonsRef.current.camRight = true)}
               onTouchEnd={() => (touchButtonsRef.current.camRight = false)}
               className="min-h-[40px] min-w-[40px] rounded-lg bg-slate-800/90 p-2 text-slate-200 hover:bg-slate-700 active:scale-95"
-              title="Pivoter caméra droite (E)"
+              title="Pivoter caméra droite (L)"
               aria-label="Pivoter caméra droite"
             >
               <RotateCw className="w-4 h-4 mx-auto" />
@@ -876,7 +1004,53 @@ export const NavigationScene: React.FC<NavigationSceneProps> = ({
             </button>
           </div>
 
-          {/* Throttle & Action Buttons */}
+          {/* Sailboat Trim & Reefing Panel (Desktop + Mobile) */}
+          {isSailboat && (
+            <div className="flex flex-wrap items-center justify-end gap-1.5 rounded-xl border border-slate-700/70 bg-slate-950/88 p-1.5 backdrop-blur-md">
+              <button
+                type="button"
+                onMouseDown={() => (touchButtonsRef.current.trimOut = true)}
+                onMouseUp={() => (touchButtonsRef.current.trimOut = false)}
+                onMouseLeave={() => (touchButtonsRef.current.trimOut = false)}
+                onTouchStart={() => (touchButtonsRef.current.trimOut = true)}
+                onTouchEnd={() => (touchButtonsRef.current.trimOut = false)}
+                className="min-h-[40px] rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-700"
+                title="Choquer l'écoute (U)"
+              >
+                Choquer
+              </button>
+              <button
+                type="button"
+                onMouseDown={() => (touchButtonsRef.current.trimIn = true)}
+                onMouseUp={() => (touchButtonsRef.current.trimIn = false)}
+                onMouseLeave={() => (touchButtonsRef.current.trimIn = false)}
+                onTouchStart={() => (touchButtonsRef.current.trimIn = true)}
+                onTouchEnd={() => (touchButtonsRef.current.trimIn = false)}
+                className="min-h-[40px] rounded-lg bg-cyan-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-cyan-500"
+                title="Border l'écoute (I)"
+              >
+                Border
+              </button>
+              <button
+                type="button"
+                onClick={() => handleToggleReefStep(-0.2)}
+                className="min-h-[40px] rounded-lg border border-amber-500/40 bg-amber-950/80 px-2.5 py-1.5 text-xs font-semibold text-amber-200 hover:bg-amber-900"
+                title="Prendre un ris / Réduire la voilure (O)"
+              >
+                Ris -
+              </button>
+              <button
+                type="button"
+                onClick={() => handleToggleReefStep(0.2)}
+                className="min-h-[40px] rounded-lg border border-emerald-500/40 bg-emerald-950/80 px-2.5 py-1.5 text-xs font-semibold text-emerald-200 hover:bg-emerald-900"
+                title="Hisser plus de toile (P)"
+              >
+                Toile +
+              </button>
+            </div>
+          )}
+
+          {/* Action & Propulsion Throttle Buttons */}
           <div className="flex flex-wrap items-center justify-end gap-2">
             {hasRepairKit && (
               <button
@@ -907,6 +1081,7 @@ export const NavigationScene: React.FC<NavigationSceneProps> = ({
                   onTouchEnd={() => (touchButtonsRef.current.brake = false)}
                   onMouseDown={() => (touchButtonsRef.current.brake = true)}
                   onMouseUp={() => (touchButtonsRef.current.brake = false)}
+                  onMouseLeave={() => (touchButtonsRef.current.brake = false)}
                   className="min-h-[48px] rounded-xl bg-slate-800/95 border border-slate-600 px-3.5 py-2 text-xs font-semibold text-slate-200 active:bg-slate-700"
                 >
                   Ralentir
@@ -917,9 +1092,10 @@ export const NavigationScene: React.FC<NavigationSceneProps> = ({
                   onTouchEnd={() => (touchButtonsRef.current.accel = false)}
                   onMouseDown={() => (touchButtonsRef.current.accel = true)}
                   onMouseUp={() => (touchButtonsRef.current.accel = false)}
+                  onMouseLeave={() => (touchButtonsRef.current.accel = false)}
                   className="min-h-[48px] rounded-xl bg-amber-500 px-4 py-2 text-xs font-bold text-slate-950 active:bg-amber-400 shadow-lg"
                 >
-                  {boatSpec.propulsion === 'sail' ? 'Border voile' : 'Accélérer'}
+                  {isSailboat ? 'Prendre le vent' : 'Accélérer'}
                 </button>
               </div>
             )}

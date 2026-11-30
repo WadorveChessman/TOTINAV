@@ -21,6 +21,7 @@ import { getDistanceNm, getPortById } from '../game/data/ports';
 import { getCardinalLabel, radToDeg360 } from '../game/systems/CompassSystem';
 import { getCargoTotalWeight, getPortGoodPrice } from '../game/systems/EconomySystem';
 import { evaluatePreDepartureSafety } from '../game/systems/SafetySystem';
+import { kmhToKnots } from '../game/systems/WindPhysics';
 import {
   ActiveVoyageSummary,
   Mission,
@@ -309,7 +310,10 @@ export const TripPrepAndWeatherView: React.FC<TripPrepProps> = ({
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs font-mono tabular-nums">
               <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3">
                 <div className="text-slate-400 font-sans">Vent moyen</div>
-                <div className="mt-0.5 text-base font-bold text-white">{weather.windSpeedKmh} km/h</div>
+                <div className="mt-0.5 text-base font-bold text-white">
+                  {kmhToKnots(weather.windSpeedKmh).toFixed(1)} nds{' '}
+                  <span className="text-xs font-normal text-slate-400">({weather.windSpeedKmh} km/h)</span>
+                </div>
               </div>
               <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3">
                 <div className="text-slate-400 font-sans">Direction vent</div>

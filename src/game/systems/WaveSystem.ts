@@ -15,12 +15,12 @@ export interface WaveImpactResult {
 export class WaveSystem {
   public waves: DynamicWave[] = [];
   private nextWaveId = 1;
-  private spawnTimer = 2.0;
+  private spawnTimer = 2.5;
 
   public spawnWaveNear(x: number, y: number, weather: WeatherState, custom?: Partial<DynamicWave>): DynamicWave {
-    const dirRad = custom?.dirRad ?? weather.windDirRad + (Math.random() - 0.5) * 0.45;
-    const heightM = custom?.heightM ?? Math.max(0.8, weather.waveHeightM * (0.9 + Math.random() * 0.65));
-    const speed = custom?.speed ?? (42 + heightM * 18);
+    const dirRad = custom?.dirRad ?? weather.windDirRad + (Math.random() - 0.5) * 0.4;
+    const heightM = custom?.heightM ?? Math.max(0.65, weather.waveHeightM * (0.85 + Math.random() * 0.45));
+    const speed = custom?.speed ?? (40 + heightM * 17);
     const wave: DynamicWave = {
       id: this.nextWaveId++,
       x,
@@ -28,8 +28,8 @@ export class WaveSystem {
       dirRad,
       speed,
       heightM: Number(heightM.toFixed(2)),
-      width: custom?.width ?? (120 + heightM * 48),
-      thickness: custom?.thickness ?? (28 + heightM * 8),
+      width: custom?.width ?? (120 + heightM * 44),
+      thickness: custom?.thickness ?? (26 + heightM * 8),
       intensity: Math.min(1, heightM / 3.4),
       age: 0,
       maxLifetime: custom?.maxLifetime ?? 18,
@@ -44,17 +44,16 @@ export class WaveSystem {
     // Spawn traveling waves proportional to sea state
     const spawnInterval =
       weather.seaState === 'tempete'
-        ? 2.2
+        ? 2.4
         : weather.seaState === 'mauvaise'
-        ? 3.4
+        ? 3.8
         : weather.seaState === 'agitee'
-        ? 5.2
-        : 9.0;
+        ? 5.8
+        : 10.5;
 
     this.spawnTimer -= dt;
-    if (this.spawnTimer <= 0 && this.waves.length < 18) {
+    if (this.spawnTimer <= 0 && this.waves.length < 16) {
       this.spawnTimer = spawnInterval;
-      // Spawn upwind/ahead of the boat so captain sees and steers around or meets them with bow
       const spawnDist = 360 + Math.random() * 260;
       const spread = (Math.random() - 0.5) * 520;
       const wx = weather.windDirRad;
@@ -89,18 +88,17 @@ export class WaveSystem {
         continue;
       }
 
-      // Check collision with boat in wave's local coordinate frame
-      if (w.hitBoatCooldown <= 0 && w.heightM >= 1.1) {
+      // Dynamic crest impact triggers above 1.25 m (moderate calm swells don't abruptly slam the hull)
+      if (w.hitBoatCooldown <= 0 && w.heightM >= 1.25) {
         const dx = boat.x - w.x;
         const dy = boat.y - w.y;
         const sin = Math.sin(w.dirRad);
         const cos = Math.cos(w.dirRad);
-        // Forward axis along wave travel is (sin, -cos); lateral crest axis is (cos, sin)
         const alongWave = dx * sin + dy * -cos;
         const acrossCrest = dx * cos + dy * sin;
 
         if (Math.abs(alongWave) <= w.thickness * 0.65 && Math.abs(acrossCrest) <= w.width * 0.52) {
-          w.hitBoatCooldown = 3.2;
+          w.hitBoatCooldown = 3.6;
           const impact = evaluateWaveHit(w, boat, spec, hasPump);
           finalImpact = impact;
         }
@@ -117,10 +115,6 @@ export function evaluateWaveHit(
   spec: BoatSpec,
   hasPump: boolean
 ): WaveImpactResult {
-  // Angle between boat heading and incoming wave travel direction:
-  // If wave moves opposite to boat heading (diff ~ PI), boat takes wave HEAD-ON (face).
-  // If diff ~ +-PI/2, wave strikes BROADSIDE (travers).
-  // Otherwise, quartering/following (arriere).
   const relAngle = Math.abs(shortestAngleDiffRad(boat.headingRad, wave.dirRad));
 
   let angleType: 'face' | 'travers' | 'arriere' = 'arriere';
@@ -134,46 +128,44 @@ export function evaluateWaveHit(
   const pumpMitigation = hasPump ? 0.72 : 1.0;
 
   if (angleType === 'face') {
-    // Bow meets the wave head-on: slows down, bow pitches, hull takes moderate impact if fast
-    const speedPenaltyKnots = Math.min(boat.speedKnots * 0.55, wave.heightM * 2.4);
-    const hullDamage = Math.max(0, (wave.heightM - 1.3) * 3.8 * speedFactor / spec.hullResistance);
+    const speedPenaltyKnots = Math.min(boat.speedKnots * 0.52, wave.heightM * 2.2 * spec.waveSensitivity);
+    const hullDamage = Math.max(0, ((wave.heightM - 1.55) * 3.2 * speedFactor) / spec.hullResistance);
     return {
       impacted: true,
       angleType: 'face',
       speedPenaltyKnots,
       hullDamage,
-      rollImpulseRad: (Math.random() - 0.5) * 0.12,
-      pitchImpulseRad: 0.22 * wave.intensity,
+      rollImpulseRad: (Math.random() - 0.5) * 0.1,
+      pitchImpulseRad: 0.2 * wave.intensity,
       cargoShiftDelta: 0,
-      message: wave.heightM >= 2.0 ? 'Grosse vague de face ! Vitesse freinée.' : null,
+      message: wave.heightM >= 2.1 ? 'Grosse vague de face ! Vitesse freinée.' : null,
     };
   }
 
   if (angleType === 'travers') {
-    // Broadside wave! High capsize risk, roll torque, cargo shift!
     const sign = shortestAngleDiffRad(boat.headingRad, wave.dirRad) >= 0 ? 1 : -1;
-    const rollImpulseRad = sign * (0.28 + wave.intensity * 0.34) * (1.2 - spec.stabilityRating * 0.55) * pumpMitigation;
-    const cargoShiftDelta = sign * 0.18 * wave.intensity;
-    const hullDamage = Math.max(0, (wave.heightM - 1.4) * 3.2 / spec.hullResistance);
+    const rollImpulseRad =
+      sign * (0.24 + wave.intensity * 0.28) * (1.15 - spec.stabilityRating * 0.52) * pumpMitigation;
+    const cargoShiftDelta = wave.heightM >= 1.85 ? sign * 0.14 * wave.intensity : 0;
+    const hullDamage = Math.max(0, ((wave.heightM - 1.65) * 2.8) / spec.hullResistance);
     return {
       impacted: true,
       angleType: 'travers',
-      speedPenaltyKnots: wave.heightM * 0.9,
+      speedPenaltyKnots: wave.heightM * 0.8,
       hullDamage,
       rollImpulseRad,
       pitchImpulseRad: 0.08,
       cargoShiftDelta,
-      message: 'Vague de travers ! Risque de chavirement — présentez la proue.',
+      message: wave.heightM >= 1.8 ? 'Vague de travers ! Présentez la proue aux vagues.' : null,
     };
   }
 
-  // Following wave
   return {
     impacted: true,
     angleType: 'arriere',
     speedPenaltyKnots: 0,
     hullDamage: 0,
-    rollImpulseRad: (Math.random() - 0.5) * 0.14,
+    rollImpulseRad: (Math.random() - 0.5) * 0.12,
     pitchImpulseRad: -0.14 * wave.intensity,
     cargoShiftDelta: 0,
     message: null,
