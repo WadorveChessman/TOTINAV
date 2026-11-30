@@ -65,6 +65,7 @@ interface NavigationSceneProps {
   mission: Mission | null;
   passengersCount: number;
   initialWeather: WeatherState;
+  prepStabilityBonus?: number;
   onCameraModeChange: (mode: CameraMode) => void;
   onVoyageEnd: (payload: VoyageFinishPayload) => void;
 }
@@ -76,6 +77,7 @@ export const NavigationScene: React.FC<NavigationSceneProps> = ({
   mission,
   passengersCount,
   initialWeather,
+  prepStabilityBonus = 0,
   onCameraModeChange,
   onVoyageEnd,
 }) => {
@@ -480,6 +482,7 @@ export const NavigationScene: React.FC<NavigationSceneProps> = ({
             hasPump,
             hasExtincteur,
             captainLevel: save.level,
+            prepStabilityBonus,
             timeSec: elapsedSec,
           },
           dt

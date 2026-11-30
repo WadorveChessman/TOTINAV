@@ -165,15 +165,55 @@ export interface SeaCurrentZone {
 
 export type SeaState = 'calme' | 'agitee' | 'mauvaise' | 'tempete';
 
+export type ForecastLevel = 'FAVORABLE' | 'VARIABLE' | 'DEFAVORABLE' | 'DANGEREUX';
+
+export type WeatherTrend = 'stable' | 'amelioration' | 'evolution_possible' | 'degradation';
+
+export interface RouteCurrentSummary {
+  hasCurrent: boolean;
+  speedKnots: number;
+  dirRad: number;
+  effect: 'favorable' | 'contraire' | 'travers' | 'negligeable';
+  description: string;
+}
+
+export interface RouteWeatherForecast {
+  originPortId: string;
+  destinationPortId: string;
+  distanceNm: number;
+  estimatedDurationMin: number;
+  forecastLevel: ForecastLevel;
+  seaState: SeaState;
+  windSpeedKmh: number;
+  windKnots: number;
+  windDirRad: number;
+  gustSpeedKmh: number;
+  waveHeightM: number;
+  waveDirRad: number;
+  visibilityNm: number;
+  trend: WeatherTrend;
+  trendDescription: string;
+  currentSummary: RouteCurrentSummary;
+  riskScore: number;
+  riskLevel: 'faible' | 'modere' | 'eleve' | 'critique';
+  boatSuitability: 'adapte' | 'limite' | 'inadapte';
+  suitabilityNote: string;
+  systemRecommendation: string;
+  weatherState: WeatherState;
+}
+
 export interface WeatherState {
   windSpeedKmh: number;
   windDirRad: number; // direction wind is blowing TOWARDS
   gustSpeedKmh: number;
   waveHeightM: number;
+  waveDirRad?: number;
   rainIntensity: number; // 0..1
   visibilityNm: number; // 0.5..10 nautical miles
   visibilityFactor: number; // 0.25..1.0 visual clarity
   seaState: SeaState;
+  forecastLevel?: ForecastLevel;
+  trend?: WeatherTrend;
   riskScore: number; // 0..100
   riskLevel: 'faible' | 'modere' | 'eleve' | 'critique';
   lightningTimer: number;
@@ -278,14 +318,28 @@ export interface Mission {
   rescueCoords?: Vec2;
 }
 
+export interface PreparationCheckItem {
+  id: string;
+  label: string;
+  ok: boolean;
+  detail: string;
+}
+
 export interface SafetyCheckReport {
   canDepart: boolean;
+  requiresDangerConfirmation: boolean;
   blockers: string[];
   warnings: string[];
   totalCargoKg: number;
   passengerWeightKg: number;
   overloadRatio: number;
   cargoBalance: number; // 0..1 (1 = balanced)
+  preparationScore: number; // 0..100
+  preparationItems: PreparationCheckItem[];
+  accidentRiskReductionPct: number;
+  potentialXpBonus: number;
+  potentialRepBonus: number;
+  potentialSafeArrivalBonusHTG: number;
 }
 
 export type FailureCause =
@@ -373,6 +427,15 @@ export interface BoatNavState {
   lastImpactMsg: string | null;
 }
 
+export interface VoyageDecisionBonuses {
+  preparationXp: number;
+  weatherAdaptationXp: number;
+  safeVoyageBonusHTG: number;
+  reputationBonus: number;
+  prudenceRecognition: boolean;
+  labels: string[];
+}
+
 export interface ActiveVoyageSummary {
   success: boolean;
   abandoned: boolean;
@@ -395,6 +458,7 @@ export interface ActiveVoyageSummary {
   durationSec: number;
   newMedals: string[];
   leveledUpTo?: number;
+  decisionBonuses?: VoyageDecisionBonuses;
 }
 
 export interface PlayerSaveData {
@@ -421,6 +485,8 @@ export interface PlayerSaveData {
     rescuesCompleted: number;
     sailboatVoyages: number;
     totalDistanceNm: number;
+    prudentDeferrals?: number;
+    wellPreparedVoyages?: number;
   };
   voyageHistory: VoyageRecord[];
   accidentHistory: AccidentRecord[];

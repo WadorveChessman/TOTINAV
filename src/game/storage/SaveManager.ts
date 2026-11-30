@@ -47,6 +47,8 @@ export function createDefaultSave(captainName = 'Kapitèn Jean'): PlayerSaveData
       rescuesCompleted: 0,
       sailboatVoyages: 0,
       totalDistanceNm: 0,
+      prudentDeferrals: 0,
+      wellPreparedVoyages: 0,
     },
     voyageHistory: [],
     accidentHistory: [],

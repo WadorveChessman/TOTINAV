@@ -1,6 +1,75 @@
 import { EQUIPMENT_ITEMS } from '../data/equipment';
 import { getRankForXP, MEDALS } from '../data/levels';
-import { AccidentRecord, PlayerSaveData, VoyageRecord } from '../types';
+import {
+  AccidentRecord,
+  ForecastLevel,
+  PlayerSaveData,
+  VoyageDecisionBonuses,
+  VoyageRecord,
+} from '../types';
+
+export function evaluateVoyageDecisionBonuses(params: {
+  preparationScore: number;
+  boatSuitability: 'adapte' | 'limite' | 'inadapte';
+  forecastLevel: ForecastLevel;
+  finalHull: number;
+  distanceNm: number;
+  prudenceDeferred: boolean;
+}): VoyageDecisionBonuses {
+  const {
+    preparationScore,
+    boatSuitability,
+    forecastLevel,
+    finalHull,
+    distanceNm,
+    prudenceDeferred,
+  } = params;
+
+  const labels: string[] = [];
+  let preparationXp = 0;
+  let weatherAdaptationXp = 0;
+  let safeVoyageBonusHTG = 0;
+  let reputationBonus = 0;
+
+  if (preparationScore >= 80) {
+    preparationXp = 20;
+    labels.push('Préparation complète vérifiée (+20 XP)');
+  } else if (preparationScore >= 60) {
+    preparationXp = 10;
+    labels.push('Préparation satisfaisante (+10 XP)');
+  }
+
+  if (boatSuitability === 'adapte') {
+    weatherAdaptationXp = forecastLevel === 'FAVORABLE' ? 15 : 10;
+    reputationBonus += forecastLevel === 'FAVORABLE' && preparationScore >= 80 ? 2 : 1;
+    labels.push(
+      `Navire adapté aux conditions ${forecastLevel.toLowerCase()} (+${weatherAdaptationXp} XP, +${reputationBonus} Rép.)`
+    );
+  }
+
+  const noAccident = finalHull >= 95;
+  if (noAccident) {
+    safeVoyageBonusHTG = Math.round((preparationScore >= 80 ? 450 : 250) + distanceNm * 65);
+    labels.push(`Prime traversée sans accident (+${safeVoyageBonusHTG.toLocaleString()} HTG)`);
+  }
+
+  const prudenceRecognition =
+    prudenceDeferred && (forecastLevel === 'FAVORABLE' || forecastLevel === 'VARIABLE');
+  if (prudenceRecognition) {
+    reputationBonus += 2;
+    preparationXp += 15;
+    labels.push('Reconnaissance Capitaine Prudent : attente d’une accalmie (+15 XP, +2 Rép.)');
+  }
+
+  return {
+    preparationXp,
+    weatherAdaptationXp,
+    safeVoyageBonusHTG,
+    reputationBonus,
+    prudenceRecognition,
+    labels,
+  };
+}
 
 export function checkAndUnlockMedals(save: PlayerSaveData): string[] {
   const newlyUnlocked: string[] = [];

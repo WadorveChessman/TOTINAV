@@ -18,6 +18,7 @@ import { BoatSelectView, EquipmentView, WorkshopView } from './components/FleetW
 import { InteractiveSeaMap } from './components/InteractiveSeaMap';
 import { MarketView, MissionResultView, TripPrepAndWeatherView } from './components/MarketAndTripViews';
 import { NavigationScene, VoyageFinishPayload } from './components/NavigationScene';
+import { OfficialLogo } from './components/OfficialLogo';
 import { PortPromenadeCanvas } from './components/PortPromenadeCanvas';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAControls';
 import { audioEngine } from './game/audio/AudioEngine';
@@ -38,24 +39,27 @@ import {
   buyGood,
   calculateFailureFinances,
   calculateRepairCostHTG,
+  getCargoTotalWeight,
   sellGood,
 } from './game/systems/EconomySystem';
 import {
   applyCareerProgression,
   checkAndUnlockMedals,
+  evaluateVoyageDecisionBonuses,
   recordAccident,
   recordVoyage,
 } from './game/systems/ProgressionSystem';
-import { createInitialWeather } from './game/systems/WeatherSystem';
+import { generateRouteForecast } from './game/systems/WeatherSystem';
 import {
   ActiveVoyageSummary,
   BoatCategory,
   CameraMode,
+  ForecastLevel,
   Language,
   Mission,
   PlayerSaveData,
+  RouteWeatherForecast,
   ScreenId,
-  WeatherState,
 } from './game/types';
 
 export default function App() {
@@ -74,6 +78,8 @@ export default function App() {
   const [destinationPortId, setDestinationPortId] = useState<string>('port_de_paix');
   const [passengersCount, setPassengersCount] = useState<number>(2);
   const [weatherSeed, setWeatherSeed] = useState<number>(0.42);
+  const [prudenceDeferred, setPrudenceDeferred] = useState<boolean>(false);
+  const [lastPrepScore, setLastPrepScore] = useState<number>(80);
   const [voyageSummary, setVoyageSummary] = useState<ActiveVoyageSummary | null>(null);
 
   const showToast = (msg: string) => {
@@ -102,10 +108,39 @@ export default function App() {
     }
   }, [save?.currentPortId, save?.unlockedPortIds]);
 
-  const weatherBulletin: WeatherState = useMemo(() => {
+  const routeForecast: RouteWeatherForecast = useMemo(() => {
     const lvl = save?.level ?? 1;
-    return createInitialWeather(getDifficultyForLevel(lvl), weatherSeed);
-  }, [save?.level, weatherSeed, save?.currentPortId]);
+    const originId = save?.currentPortId ?? 'basse_terre';
+    const destId = destinationPortId === originId ? 'port_de_paix' : destinationPortId;
+    const boatId: BoatCategory = save?.selectedBoatId ?? 'petite_chaloupe';
+    const boatSpec = getBoatSpec(boatId);
+    const boatState = save?.ownedBoats[boatId];
+    const cargoKg = save ? getCargoTotalWeight(save.cargoHold) : 0;
+    const maxCap = Math.max(1, boatSpec.maxCargoKg + boatSpec.maxPassengers * 72);
+    const loadRatio = (cargoKg + passengersCount * 72) / maxCap;
+
+    return generateRouteForecast({
+      originPortId: originId,
+      destinationPortId: destId,
+      boatSpec,
+      boatState,
+      equipmentIds: save?.equipmentIds ?? [],
+      loadRatio,
+      captainLevel: lvl,
+      difficulty: getDifficultyForLevel(lvl),
+      seed: weatherSeed,
+    });
+  }, [
+    save?.level,
+    save?.currentPortId,
+    save?.selectedBoatId,
+    save?.ownedBoats,
+    save?.equipmentIds,
+    save?.cargoHold,
+    destinationPortId,
+    passengersCount,
+    weatherSeed,
+  ]);
 
   const portMissions = useMemo(() => {
     if (!save) return [];
@@ -180,10 +215,25 @@ export default function App() {
         cloned.stats.voyagesWithoutAccident = 0;
       }
 
+      if (lastPrepScore >= 80) {
+        cloned.stats.wellPreparedVoyages = (cloned.stats.wellPreparedVoyages ?? 0) + 1;
+      }
+
+      const decisionBonuses = evaluateVoyageDecisionBonuses({
+        preparationScore: lastPrepScore,
+        boatSuitability: routeForecast.boatSuitability,
+        forecastLevel: routeForecast.forecastLevel,
+        finalHull: payload.finalHull,
+        distanceNm: payload.distanceNm,
+        prudenceDeferred,
+      });
+
       const paxFare = passengersCount * 380;
-      const missionReward = selectedMission ? selectedMission.rewardHTG : paxFare;
-      const xpGain = selectedMission ? selectedMission.rewardXP : Math.round(25 + payload.distanceNm * 6);
-      const repDelta = selectedMission ? selectedMission.rewardReputation : 2;
+      const baseReward = selectedMission ? selectedMission.rewardHTG : paxFare;
+      const missionReward = baseReward + decisionBonuses.safeVoyageBonusHTG;
+      const baseXp = selectedMission ? selectedMission.rewardXP : Math.round(25 + payload.distanceNm * 6);
+      const xpGain = baseXp + decisionBonuses.preparationXp + decisionBonuses.weatherAdaptationXp;
+      const repDelta = (selectedMission ? selectedMission.rewardReputation : 2) + decisionBonuses.reputationBonus;
 
       cloned.moneyHTG += missionReward;
       const prog = applyCareerProgression(cloned, xpGain, repDelta);
@@ -228,6 +278,7 @@ export default function App() {
         durationSec: payload.durationSec,
         newMedals,
         leveledUpTo: prog.leveledUpTo,
+        decisionBonuses,
       });
     } else {
       const cause = payload.failureCause ?? 'ECHOUEMENT';
@@ -345,6 +396,7 @@ export default function App() {
     }
 
     setSelectedMission(null);
+    setPrudenceDeferred(false);
     setWeatherSeed(Math.random());
     setSave(cloned);
     setScreen('MISSION_RESULT');
@@ -360,7 +412,8 @@ export default function App() {
           destinationPortId={destinationPortId}
           mission={selectedMission}
           passengersCount={passengersCount}
-          initialWeather={weatherBulletin}
+          initialWeather={routeForecast.weatherState}
+          prepStabilityBonus={lastPrepScore >= 80 ? 8 : lastPrepScore >= 60 ? 4 : 0}
           onCameraModeChange={(mode: CameraMode) =>
             mutateSave((d) => {
               d.settings.preferredCameraMode = mode;
@@ -388,6 +441,7 @@ export default function App() {
 
           <div className="relative z-10 w-full max-w-4xl grid grid-cols-1 lg:grid-cols-5 gap-6 items-center">
             <div className="lg:col-span-3 space-y-5">
+              <OfficialLogo size="lg" className="mb-1" />
               <div className="text-xs font-semibold tracking-wide text-amber-400">
                 Wout Lanmè Tòti a · Île de la Tortue, Haïti
               </div>
@@ -436,6 +490,10 @@ export default function App() {
                 </button>
                 <PWAInstallButton />
               </div>
+
+              <div className="pt-1 text-xs text-slate-400">
+                Un jeu développé par <strong className="text-slate-200">ING. Worvensky-Wadson PIERRE</strong>
+              </div>
             </div>
 
             <div className="lg:col-span-2 rounded-2xl border border-slate-800/90 bg-slate-900/85 p-5 backdrop-blur-md space-y-3 text-xs text-slate-300">
@@ -443,11 +501,11 @@ export default function App() {
               <div className="space-y-2 leading-relaxed">
                 <p>• 12 localités authentiques de la Tortue au Cap-Haïtien.</p>
                 <p>• 13 embarcations détaillées : chaloupes, voiliers modernes, catamaran et vedettes rapides.</p>
-                <p>• Caméra Nord fixe ou rotative suivant le bateau, boussole et mini-carte.</p>
-                <p>• Récifs, échouement, grosses vagues de travers, chavirement et économie HTG.</p>
+                <p>• Bulletin météo complet à 4 niveaux et préparation du navire avant chaque départ.</p>
+                <p>• Caméra Nord fixe ou rotative suivant le bateau, boussole, courants et économie HTG.</p>
               </div>
               <div className="pt-2 border-t border-slate-800 text-[11px] text-slate-400">
-                Concept et création : <strong className="text-amber-300">ING. Worvensky-Wadson PIERRE</strong>
+                Un jeu développé par <strong className="text-amber-300">ING. Worvensky-Wadson PIERRE</strong>
               </div>
             </div>
           </div>
@@ -577,13 +635,14 @@ export default function App() {
       {/* 3-Zone Top Navigation Bar */}
       <header className="sticky top-0 z-30 border-b border-slate-800 bg-slate-950/90 backdrop-blur-md">
         <div className="mx-auto max-w-7xl flex items-center justify-between gap-8 px-4 sm:px-6 h-14">
-          {/* Zone 1: Single text element wordmark */}
+          {/* Zone 1: Official logo (when present) + Wordmark */}
           <button
             type="button"
             onClick={() => setScreen('PORT')}
-            className="text-lg font-bold tracking-tight text-white whitespace-nowrap shrink-0 font-display"
+            className="inline-flex items-center gap-2.5 text-lg font-bold tracking-tight text-white whitespace-nowrap shrink-0 font-display"
           >
-            TÒTINAV
+            <OfficialLogo size="sm" />
+            <span>TÒTINAV</span>
           </button>
 
           {/* Zone 2: Concise single-line navigation links */}
@@ -690,7 +749,7 @@ export default function App() {
                   onClick={() => setScreen('TRIP_PREP')}
                   className="mt-2 w-full rounded-xl bg-amber-500 py-2 text-xs font-bold text-slate-950 hover:bg-amber-400"
                 >
-                  Préparer le départ
+                  Préparer mon voyage
                 </button>
               </div>
             </div>
@@ -866,20 +925,32 @@ export default function App() {
             selectedMission={selectedMission}
             destinationPortId={destinationPortId}
             passengersCount={passengersCount}
-            weather={weatherBulletin}
+            forecast={routeForecast}
+            prudenceDeferred={prudenceDeferred}
             onSelectMission={handleSelectMission}
             onChangeDestination={(id) => setDestinationPortId(id)}
             onChangePassengers={(n) => setPassengersCount(n)}
-            onRefreshWeather={() => {
+            onRefreshWeather={(currentLevel: ForecastLevel) => {
               setWeatherSeed(Math.random());
-              showToast('Départ reporté : nouveau bulletin météorologique reçu.');
+              if (currentLevel === 'DEFAVORABLE' || currentLevel === 'DANGEREUX') {
+                setPrudenceDeferred(true);
+                mutateSave((d) => {
+                  d.stats.prudentDeferrals = (d.stats.prudentDeferrals ?? 0) + 1;
+                });
+                showToast('Départ reporté prudemment : attente d’une amélioration météo.');
+              } else {
+                showToast('Départ reporté : nouveau bulletin météorologique reçu.');
+              }
             }}
-            onLaunchVoyage={() => {
+            onLaunchVoyage={(prepScore: number) => {
+              setLastPrepScore(prepScore);
               audioEngine.resume();
               setScreen('NAVIGATION');
             }}
             onGoToEquipment={() => setScreen('EQUIPMENT')}
             onGoToWorkshop={() => setScreen('WORKSHOP')}
+            onGoToMarket={() => setScreen('MARKET')}
+            onGoToFleet={() => setScreen('BOAT_SELECT')}
           />
         )}
 

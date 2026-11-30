@@ -16,6 +16,7 @@ import { getRankForXP, MEDALS, RANKS } from '../game/data/levels';
 import { getPortById } from '../game/data/ports';
 import { exportSaveJSON } from '../game/storage/SaveManager';
 import { CameraMode, Language, PlayerSaveData } from '../game/types';
+import { OfficialLogo } from './OfficialLogo';
 
 export const CareerAndMedalsView: React.FC<{ save: PlayerSaveData }> = ({ save }) => {
   const currentRank = getRankForXP(save.xp);
@@ -457,16 +458,19 @@ export const SettingsAndSaveView: React.FC<SettingsSaveProps> = ({
 export const CreditsView: React.FC = () => {
   return (
     <div className="mx-auto max-w-2xl rounded-2xl border border-slate-800 bg-slate-900 p-6 sm:p-8 space-y-5">
-      <div>
-        <div className="text-xs font-semibold text-amber-400">Wout Lanmè Tòti a</div>
-        <h2 className="mt-1 text-3xl font-bold text-white">TÒTINAV</h2>
-        <p className="mt-1 text-sm text-slate-300 italic">
-          « Chak vwayaj gen yon istwa, chak kapitèn gen yon misyon. »
-        </p>
+      <div className="space-y-3">
+        <OfficialLogo size="md" />
+        <div>
+          <div className="text-xs font-semibold text-amber-400">Wout Lanmè Tòti a</div>
+          <h2 className="mt-1 text-3xl font-bold text-white">TÒTINAV</h2>
+          <p className="mt-1 text-sm text-slate-300 italic">
+            « Chak vwayaj gen yon istwa, chak kapitèn gen yon misyon. »
+          </p>
+        </div>
       </div>
 
       <div className="rounded-xl border border-amber-500/30 bg-slate-950/70 p-5 space-y-2">
-        <div className="text-xs text-slate-400">Concept et création</div>
+        <div className="text-xs text-slate-400">Un jeu développé par</div>
         <div className="text-lg font-bold text-amber-300">ING. Worvensky-Wadson PIERRE</div>
         <p className="text-sm text-slate-300 leading-relaxed">
           Jeu indépendant inspiré du patrimoine maritime de l’Île de la Tortue, Haïti.

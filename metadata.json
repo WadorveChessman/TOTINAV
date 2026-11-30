@@ -2,5 +2,7 @@
   "name": "TÒTINAV — Wout Lanmè Tòti a",
   "description": "Simulation maritime 2D haïtienne de navigation, commerce et gestion entre l'Île de la Tortue et la Grande Terre. Concept et création : ING. Worvensky-Wadson PIERRE.",
   "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
 }

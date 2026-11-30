@@ -31,6 +31,7 @@ export interface PhysicsContext {
   hasPump: boolean;
   hasExtincteur: boolean;
   captainLevel: number;
+  prepStabilityBonus?: number;
   timeSec?: number;
 }
 
@@ -270,7 +271,7 @@ export function stepBoatPhysics(
 
   // Calibrated multi-factor stability score (0..100):
   // Calm & moderate seas (<1.5m, <38 km/h) keep well-loaded intact vessels solidly stable (~55..90%)!
-  const baseHullStab = 48 + spec.stabilityRating * 42 + ctx.hullUpgradeLevel * 2.5;
+  const baseHullStab = 48 + spec.stabilityRating * 42 + ctx.hullUpgradeLevel * 2.5 + (ctx.prepStabilityBonus ?? 0);
   const pumpBonus = ctx.hasPump ? 8 : 0;
   const expBonus = Math.min(10, (ctx.captainLevel - 1) * 2);
   const reefingBonus =
