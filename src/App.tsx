@@ -3,6 +3,7 @@ import {
   Anchor,
   Award,
   BookOpen,
+  Check,
   Compass,
   Navigation,
   Package,
@@ -62,6 +63,8 @@ import {
   ScreenId,
 } from './game/types';
 
+const APP_VERSION = '2.4.0';
+
 export default function App() {
   const [save, setSave] = useState<PlayerSaveData | null>(() => {
     const loaded = loadSaveFromStorage();
@@ -72,6 +75,7 @@ export default function App() {
   const [newCaptainName, setNewCaptainName] = useState('Kapitèn Wadson');
   const [newCaptainLang, setNewCaptainLang] = useState<Language>('fr');
   const [toast, setToast] = useState<string | null>(null);
+  const [savePulse, setSavePulse] = useState<boolean>(false);
 
   // Active trip planning state
   const [selectedMission, setSelectedMission] = useState<Mission | null>(null);
@@ -95,8 +99,13 @@ export default function App() {
   // Persist save automatically & sync audio volumes
   useEffect(() => {
     if (!save) return;
-    persistSaveToStorage(save);
+    const ok = persistSaveToStorage(save);
     audioEngine.setVolumes(save.settings.musicVolume, save.settings.sfxVolume, save.settings.muted);
+    if (ok) {
+      setSavePulse(true);
+      const timer = window.setTimeout(() => setSavePulse(false), 1800);
+      return () => window.clearTimeout(timer);
+    }
   }, [save]);
 
   // Ensure destination port is valid and different from current port
@@ -429,7 +438,7 @@ export default function App() {
   // Main Menu / Splash Screen
   if (screen === 'MAIN_MENU' || screen === 'SPLASH') {
     return (
-      <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col">
+      <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col pt-safe pb-safe">
         <div className="relative flex-1 flex items-center justify-center p-4 sm:p-8 overflow-hidden">
           <img
             src={heroHarborImg}
@@ -439,11 +448,14 @@ export default function App() {
           />
           <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-950/75 to-slate-950/50" />
 
-          <div className="relative z-10 w-full max-w-4xl grid grid-cols-1 lg:grid-cols-5 gap-6 items-center">
+          <div className="relative z-10 w-full max-w-4xl grid grid-cols-1 lg:grid-cols-5 gap-6 items-center animate-totinav-in">
             <div className="lg:col-span-3 space-y-5">
               <OfficialLogo size="lg" className="mb-1" />
-              <div className="text-xs font-semibold tracking-wide text-amber-400">
-                Wout Lanmè Tòti a · Île de la Tortue, Haïti
+              <div className="flex flex-wrap items-center gap-2 text-xs font-semibold tracking-wide text-amber-400">
+                <span>Wout Lanmè Tòti a · Île de la Tortue, Haïti</span>
+                <span className="font-mono text-[11px] text-cyan-300/90 border border-cyan-500/30 bg-slate-900/70 rounded-md px-2 py-0.5">
+                  v{APP_VERSION}
+                </span>
               </div>
               <h1 className="text-4xl sm:text-5xl font-bold text-white tracking-tight text-balance">
                 TÒTINAV
@@ -458,7 +470,7 @@ export default function App() {
                     <button
                       type="button"
                       onClick={handleContinueGame}
-                      className="inline-flex items-center gap-2 rounded-xl bg-amber-500 px-6 py-3.5 text-sm font-bold text-slate-950 hover:bg-amber-400 transition-colors"
+                      className="inline-flex items-center justify-center gap-2 rounded-xl bg-amber-500 px-6 py-3.5 min-h-[46px] text-sm font-bold text-slate-950 shadow-lg shadow-amber-500/15 hover:bg-amber-400 active:scale-[0.98] transition-all"
                     >
                       <Navigation className="w-4 h-4" />
                       Reprendre ({save.captainName})
@@ -466,7 +478,7 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => setScreen('PROFILE_CREATE')}
-                      className="rounded-xl border border-slate-700 bg-slate-900/90 px-5 py-3.5 text-sm font-semibold text-slate-200 hover:bg-slate-800"
+                      className="rounded-xl border border-slate-700 bg-slate-900/90 px-5 py-3.5 min-h-[46px] text-sm font-semibold text-slate-200 hover:bg-slate-800 active:scale-[0.98] transition-all"
                     >
                       Nouveau capitaine
                     </button>
@@ -475,7 +487,7 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => setScreen('PROFILE_CREATE')}
-                    className="inline-flex items-center gap-2 rounded-xl bg-amber-500 px-6 py-3.5 text-sm font-bold text-slate-950 hover:bg-amber-400 transition-colors"
+                    className="inline-flex items-center justify-center gap-2 rounded-xl bg-amber-500 px-6 py-3.5 min-h-[46px] text-sm font-bold text-slate-950 shadow-lg shadow-amber-500/15 hover:bg-amber-400 active:scale-[0.98] transition-all"
                   >
                     <Anchor className="w-4 h-4" />
                     Créer mon profil de capitaine
@@ -484,9 +496,9 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setScreen('CREDITS')}
-                  className="rounded-xl border border-slate-700/80 bg-slate-950/70 px-4 py-3.5 text-sm font-medium text-slate-300 hover:text-white"
+                  className="rounded-xl border border-slate-700/80 bg-slate-950/75 px-4 py-3.5 min-h-[46px] text-sm font-medium text-slate-300 hover:text-white hover:bg-slate-900 active:scale-[0.98] transition-all"
                 >
-                  Crédits
+                  À propos & Crédits
                 </button>
                 <PWAInstallButton />
               </div>
@@ -496,7 +508,7 @@ export default function App() {
               </div>
             </div>
 
-            <div className="lg:col-span-2 rounded-2xl border border-slate-800/90 bg-slate-900/85 p-5 backdrop-blur-md space-y-3 text-xs text-slate-300">
+            <div className="lg:col-span-2 rounded-2xl border border-slate-700/70 bg-slate-900/85 p-5 backdrop-blur-md space-y-3 text-xs text-slate-300 shadow-2xl">
               <div className="font-semibold text-sm text-white">Ce qui vous attend en mer</div>
               <div className="space-y-2 leading-relaxed">
                 <p>• 12 localités authentiques de la Tortue au Cap-Haïtien.</p>
@@ -504,8 +516,11 @@ export default function App() {
                 <p>• Bulletin météo complet à 4 niveaux et préparation du navire avant chaque départ.</p>
                 <p>• Caméra Nord fixe ou rotative suivant le bateau, boussole, courants et économie HTG.</p>
               </div>
-              <div className="pt-2 border-t border-slate-800 text-[11px] text-slate-400">
-                Un jeu développé par <strong className="text-amber-300">ING. Worvensky-Wadson PIERRE</strong>
+              <div className="pt-2 border-t border-slate-800 text-[11px] text-slate-400 flex items-center justify-between gap-2">
+                <span>
+                  Un jeu développé par <strong className="text-amber-300">ING. Worvensky-Wadson PIERRE</strong>
+                </span>
+                <span className="font-mono text-slate-500 shrink-0">v{APP_VERSION}</span>
               </div>
             </div>
           </div>
@@ -518,12 +533,12 @@ export default function App() {
   // Credits accessible from Main Menu even before profile creation
   if (screen === 'CREDITS' && !save) {
     return (
-      <div className="min-h-screen bg-slate-950 p-6 flex flex-col items-center justify-center gap-4">
-        <CreditsView />
+      <div className="min-h-screen bg-slate-950 p-6 flex flex-col items-center justify-center gap-4 pt-safe pb-safe">
+        <CreditsView version={APP_VERSION} />
         <button
           type="button"
           onClick={() => setScreen('MAIN_MENU')}
-          className="rounded-xl border border-slate-700 bg-slate-900 px-5 py-2.5 text-sm font-semibold text-white hover:bg-slate-800"
+          className="rounded-xl border border-slate-700 bg-slate-900 px-5 py-2.5 min-h-[44px] text-sm font-semibold text-white hover:bg-slate-800 transition-colors"
         >
           Retour à l’accueil
         </button>
@@ -633,13 +648,13 @@ export default function App() {
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 pb-20 md:pb-8">
       {/* 3-Zone Top Navigation Bar */}
-      <header className="sticky top-0 z-30 border-b border-slate-800 bg-slate-950/90 backdrop-blur-md">
-        <div className="mx-auto max-w-7xl flex items-center justify-between gap-8 px-4 sm:px-6 h-14">
+      <header className="sticky top-0 z-30 border-b border-slate-800 bg-slate-950/90 backdrop-blur-md pt-safe">
+        <div className="mx-auto max-w-7xl flex items-center justify-between gap-3 sm:gap-8 px-3 sm:px-6 h-14">
           {/* Zone 1: Official logo (when present) + Wordmark */}
           <button
             type="button"
             onClick={() => setScreen('PORT')}
-            className="inline-flex items-center gap-2.5 text-lg font-bold tracking-tight text-white whitespace-nowrap shrink-0 font-display"
+            className="inline-flex items-center gap-2 text-base sm:text-lg font-bold tracking-tight text-white whitespace-nowrap shrink-0 font-display"
           >
             <OfficialLogo size="sm" />
             <span>TÒTINAV</span>
@@ -662,7 +677,7 @@ export default function App() {
           </nav>
 
           {/* Zone 3: Primary contextual balance & action */}
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
             <span className="font-mono text-xs sm:text-sm font-bold text-amber-400 tabular-nums whitespace-nowrap">
               {save.moneyHTG.toLocaleString()} HTG
             </span>
@@ -670,7 +685,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => setScreen('TRIP_PREP')}
-              className="rounded-lg bg-amber-500 px-3.5 py-2 text-xs font-bold text-slate-950 hover:bg-amber-400 transition-colors whitespace-nowrap shrink-0"
+              className="rounded-lg bg-amber-500 px-3 sm:px-3.5 py-2 min-h-[38px] text-xs font-bold text-slate-950 hover:bg-amber-400 active:scale-[0.98] transition-all whitespace-nowrap shrink-0"
             >
               Appareiller
             </button>
@@ -680,38 +695,49 @@ export default function App() {
 
       {/* Secondary Workspace Sub-Toolbar (Workshops, Equipment, Career, History, Settings) */}
       <div className="border-b border-slate-900 bg-slate-950">
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 py-2 flex items-center gap-2 overflow-x-auto text-xs">
-          {[
-            { id: 'WORKSHOP' as ScreenId, label: 'Atelier & Gaz', icon: Wrench },
-            { id: 'EQUIPMENT' as ScreenId, label: 'Sécurité', icon: Shield },
-            { id: 'CAREER' as ScreenId, label: 'Carrière & Médailles', icon: Award },
-            { id: 'HISTORY' as ScreenId, label: 'Journal & Accidents', icon: BookOpen },
-            { id: 'SETTINGS' as ScreenId, label: 'Paramètres & Sauvegarde', icon: Settings },
-            { id: 'CREDITS' as ScreenId, label: 'Crédits', icon: Anchor },
-          ].map((sub) => {
-            const Icon = sub.icon;
-            const active = screen === sub.id;
-            return (
-              <button
-                key={sub.id}
-                type="button"
-                onClick={() => setScreen(sub.id)}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-medium whitespace-nowrap shrink-0 transition-colors ${
-                  active ? 'bg-slate-800 text-white' : 'text-slate-400 hover:bg-slate-900 hover:text-slate-200'
-                }`}
-              >
-                <Icon className="w-3.5 h-3.5" />
-                {sub.label}
-              </button>
-            );
-          })}
+        <div className="mx-auto max-w-7xl px-3 sm:px-6 py-2 flex items-center justify-between gap-2 overflow-x-auto text-xs">
+          <div className="flex items-center gap-1.5 sm:gap-2">
+            {[
+              { id: 'WORKSHOP' as ScreenId, label: 'Atelier & Gaz', icon: Wrench },
+              { id: 'EQUIPMENT' as ScreenId, label: 'Sécurité', icon: Shield },
+              { id: 'CAREER' as ScreenId, label: 'Carrière & Médailles', icon: Award },
+              { id: 'HISTORY' as ScreenId, label: 'Journal & Accidents', icon: BookOpen },
+              { id: 'SETTINGS' as ScreenId, label: 'Paramètres & Sauvegarde', icon: Settings },
+              { id: 'CREDITS' as ScreenId, label: 'À propos', icon: Anchor },
+            ].map((sub) => {
+              const Icon = sub.icon;
+              const active = screen === sub.id;
+              return (
+                <button
+                  key={sub.id}
+                  type="button"
+                  onClick={() => setScreen(sub.id)}
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 min-h-[34px] font-medium whitespace-nowrap shrink-0 transition-colors ${
+                    active ? 'bg-slate-800 text-white' : 'text-slate-400 hover:bg-slate-900 hover:text-slate-200'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5" />
+                  {sub.label}
+                </button>
+              );
+            })}
+          </div>
+          <span
+            className={`hidden sm:inline-flex items-center gap-1 text-[11px] whitespace-nowrap shrink-0 transition-opacity duration-300 ${
+              savePulse ? 'text-emerald-400 opacity-100' : 'text-slate-500 opacity-80'
+            }`}
+            title="Progression enregistrée automatiquement dans LocalStorage"
+          >
+            <Check className="w-3 h-3" />
+            {savePulse ? 'Sauvegardé' : 'Sauvegarde auto'}
+          </span>
         </div>
       </div>
 
       {/* Main Content Container */}
-      <main className="mx-auto max-w-7xl px-4 sm:px-6 py-6 space-y-6">
+      <main className="mx-auto max-w-7xl px-4 sm:px-6 py-6 space-y-6 animate-totinav-in">
         {toast && (
-          <div className="rounded-xl border border-amber-500/40 bg-amber-950/40 px-4 py-2.5 text-sm font-medium text-amber-200">
+          <div className="rounded-xl border border-amber-500/40 bg-amber-950/40 px-4 py-2.5 text-sm font-medium text-amber-200 animate-totinav-in">
             {toast}
           </div>
         )}
@@ -993,7 +1019,7 @@ export default function App() {
           />
         )}
 
-        {screen === 'CREDITS' && <CreditsView />}
+        {screen === 'CREDITS' && <CreditsView version={APP_VERSION} />}
       </main>
 
       {/* Mobile Bottom Navigation Bar */}

@@ -5,8 +5,19 @@ import App from './App.tsx';
 import './index.css';
 
 try {
-  registerSW({
+  const updateSW = registerSW({
     immediate: true,
+    onNeedRefresh() {
+      void updateSW(true);
+    },
+    onRegisteredSW(_swUrl, registration) {
+      if (!registration) return;
+      window.setInterval(() => {
+        if (navigator.onLine) {
+          void registration.update();
+        }
+      }, 60 * 60 * 1000);
+    },
     onRegisterError() {},
   });
 } catch {

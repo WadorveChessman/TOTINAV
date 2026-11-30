@@ -16,6 +16,10 @@ export default defineConfig(({mode}) => {
       VitePWA({
         registerType: 'autoUpdate',
         includeAssets: [
+          'favicon.ico',
+          'favicon-16x16.png',
+          'favicon-32x32.png',
+          'favicon-48x48.png',
           'icon.svg',
           'apple-touch-icon.png',
           'pwa-192x192.png',
@@ -24,14 +28,16 @@ export default defineConfig(({mode}) => {
         ],
         manifest: {
           id: './',
-          name: 'TÒTINAV — Wout Lanmè Tòti a',
+          name: 'TÒTINAV',
           short_name: 'TÒTINAV',
           description:
-            'Simulation maritime haïtienne 2D entre l’Île de la Tortue et la Grande Terre.',
+            'Wout Lanmè Tòti a — Simulation maritime haïtienne 2D entre l’Île de la Tortue et la Grande Terre.',
           theme_color: '#082f49',
           background_color: '#020617',
           display: 'standalone',
+          display_override: ['fullscreen', 'standalone'],
           orientation: 'any',
+          categories: ['games', 'simulation'],
           start_url: './',
           scope: './',
           lang: 'fr',
@@ -54,11 +60,51 @@ export default defineConfig(({mode}) => {
               type: 'image/png',
               purpose: 'maskable',
             },
+            {
+              src: './icon.svg',
+              sizes: 'any',
+              type: 'image/svg+xml',
+              purpose: 'any',
+            },
           ],
         },
         workbox: {
-          globPatterns: ['**/*.{js,css,html,ico,png,svg,jpg,woff,woff2}'],
+          cleanupOutdatedCaches: true,
+          clientsClaim: true,
+          skipWaiting: true,
+          navigateFallback: './index.html',
+          globPatterns: ['**/*.{js,css,html,ico,png,svg,jpg,webp,woff,woff2}'],
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
+          runtimeCaching: [
+            {
+              urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
+              handler: 'StaleWhileRevalidate',
+              options: {
+                cacheName: 'totinav-google-fonts-css',
+                expiration: {
+                  maxEntries: 10,
+                  maxAgeSeconds: 60 * 60 * 24 * 30,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
+            {
+              urlPattern: /^https:\/\/fonts\.gstatic\.com\/.*/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'totinav-google-fonts-files',
+                expiration: {
+                  maxEntries: 20,
+                  maxAgeSeconds: 60 * 60 * 24 * 365,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
+          ],
         },
         devOptions: {
           enabled: true,

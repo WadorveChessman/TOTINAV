@@ -256,6 +256,24 @@ export const SettingsAndSaveView: React.FC<SettingsSaveProps> = ({
     }
   };
 
+  const handleFileImport = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const content = typeof reader.result === 'string' ? reader.result : '';
+      const res = onImportJson(content);
+      if (res.ok) {
+        setFeedback(`Sauvegarde « ${file.name} » restaurée avec succès.`);
+        setImportText('');
+      } else {
+        setFeedback(res.error ?? 'Fichier JSON invalide.');
+      }
+    };
+    reader.readAsText(file);
+    e.target.value = '';
+  };
+
   return (
     <div className="space-y-6">
       <div>
@@ -392,8 +410,18 @@ export const SettingsAndSaveView: React.FC<SettingsSaveProps> = ({
             Exporter la sauvegarde (.json)
           </button>
 
-          <div className="space-y-2">
-            <label className="block text-xs text-slate-400">Importer une sauvegarde JSON</label>
+          <div className="space-y-2.5">
+            <label className="block w-full cursor-pointer rounded-xl border border-emerald-500/40 bg-emerald-950/30 py-2.5 px-3 text-center text-xs font-semibold text-emerald-300 hover:bg-emerald-900/40 transition-colors">
+              <Upload className="inline w-4 h-4 mr-1.5 -mt-0.5" />
+              Restaurer depuis un fichier .json
+              <input
+                type="file"
+                accept=".json,application/json"
+                onChange={handleFileImport}
+                className="sr-only"
+              />
+            </label>
+            <label className="block text-xs text-slate-400">Ou coller une sauvegarde JSON</label>
             <textarea
               rows={4}
               value={importText}
@@ -405,14 +433,18 @@ export const SettingsAndSaveView: React.FC<SettingsSaveProps> = ({
               type="button"
               disabled={!importText.trim()}
               onClick={handleImport}
-              className="w-full inline-flex items-center justify-center gap-2 rounded-xl border border-slate-700 bg-slate-800 py-2 text-xs font-semibold text-white hover:bg-slate-700 disabled:opacity-40"
+              className="w-full inline-flex items-center justify-center gap-2 rounded-xl border border-slate-700 bg-slate-800 py-2.5 text-xs font-semibold text-white hover:bg-slate-700 disabled:opacity-40 transition-colors"
             >
               <Upload className="w-4 h-4" />
-              Restaurer depuis JSON
+              Restaurer depuis le texte collé
             </button>
           </div>
 
-          {feedback && <div className="text-xs font-medium text-amber-300">{feedback}</div>}
+          {feedback && (
+            <div className="rounded-lg border border-amber-500/30 bg-amber-950/30 px-3 py-2 text-xs font-medium text-amber-300">
+              {feedback}
+            </div>
+          )}
 
           <div className="pt-3 border-t border-slate-800">
             {!confirmReset ? (
@@ -455,25 +487,31 @@ export const SettingsAndSaveView: React.FC<SettingsSaveProps> = ({
   );
 };
 
-export const CreditsView: React.FC = () => {
+export const CreditsView: React.FC<{ version?: string }> = ({ version = '2.4.0' }) => {
   return (
-    <div className="mx-auto max-w-2xl rounded-2xl border border-slate-800 bg-slate-900 p-6 sm:p-8 space-y-5">
-      <div className="space-y-3">
-        <OfficialLogo size="md" />
-        <div>
-          <div className="text-xs font-semibold text-amber-400">Wout Lanmè Tòti a</div>
-          <h2 className="mt-1 text-3xl font-bold text-white">TÒTINAV</h2>
-          <p className="mt-1 text-sm text-slate-300 italic">
-            « Chak vwayaj gen yon istwa, chak kapitèn gen yon misyon. »
-          </p>
+    <div className="mx-auto max-w-2xl rounded-2xl border border-slate-800 bg-slate-900/95 p-6 sm:p-8 space-y-5 shadow-2xl animate-totinav-in">
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="space-y-3">
+          <OfficialLogo size="md" />
+          <div>
+            <div className="text-xs font-semibold text-amber-400">Wout Lanmè Tòti a</div>
+            <h2 className="mt-1 text-3xl font-bold text-white">TÒTINAV</h2>
+            <p className="mt-1 text-sm text-slate-300 italic">
+              « Chak vwayaj gen yon istwa, chak kapitèn gen yon misyon. »
+            </p>
+          </div>
         </div>
+        <span className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-1 font-mono text-xs text-cyan-300">
+          v{version}
+        </span>
       </div>
 
-      <div className="rounded-xl border border-amber-500/30 bg-slate-950/70 p-5 space-y-2">
-        <div className="text-xs text-slate-400">Un jeu développé par</div>
+      <div className="rounded-xl border border-amber-500/30 bg-slate-950/75 p-5 space-y-2">
+        <div className="text-xs font-semibold uppercase tracking-wider text-slate-400">À propos · Créateur</div>
+        <div className="text-sm text-slate-300">Un jeu développé par</div>
         <div className="text-lg font-bold text-amber-300">ING. Worvensky-Wadson PIERRE</div>
         <p className="text-sm text-slate-300 leading-relaxed">
-          Jeu indépendant inspiré du patrimoine maritime de l’Île de la Tortue, Haïti.
+          Simulation maritime haïtienne 2D inspirée du patrimoine maritime de l’Île de la Tortue, des voiliers et chaloupes du Nord-Ouest et du Nord d’Haïti. Conçue pour fonctionner sur ordinateur, téléphone Android et iOS, y compris hors ligne.
         </p>
       </div>
 

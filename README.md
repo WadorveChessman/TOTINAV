@@ -13,7 +13,7 @@ Pour afficher votre logo officiel (PNG transparent recommandé, proportions libr
 - **`public/assets/images/logo-totinav.png`** *(recommandé — servi tel quel sur GitHub Pages et en PWA, voir `public/assets/images/README_LOGO.md`)*
 - ou **`src/assets/images/logo-totinav.png`** *(inclus automatiquement dans le bundle Vite ; formats acceptés : `.png`, `.webp`, `.jpg`, `.jpeg`, `.svg`)*
 
-Aucun logo provisoire n’est affiché si le fichier n’est pas encore déposé ; dès que le fichier est présent, le jeu l’affiche sans déformation sur mobile et ordinateur.
+Aucun logo provisoire n’est affiché si le fichier n’est pas encore déposé ; dès que le fichier est présent, le jeu l’affiche sans déformation sur mobile et ordinateur. Exécutez ensuite `npm run icons` pour régénérer automatiquement `favicon.ico`, les favicons PNG (`16×16`, `32×32`, `48×48`), l’icône Apple (`180×180`) et les icônes Android PWA (`192×192`, `512×512`, `maskable`) à partir de votre logo officiel.
 
 ---
 
@@ -100,6 +100,7 @@ Le projet utilise `base: './'` dans `vite.config.ts` : tous les scripts, styles,
 
 ## Installation sur Android (PWA)
 
-1. Ouvrir le jeu dans Google Chrome sur Android.
-2. Appuyer sur le bouton **Installer l’app** intégré dans l’interface (ou sur le menu Chrome `⋮` → *Installer l’application*).
-3. Une fois installé, **TÒTINAV** fonctionne en mode autonome et **hors ligne** grâce au Service Worker Workbox.
+1. Ouvrir l’URL du jeu dans **Google Chrome** sur votre téléphone Android (`https://wadorvechessman.github.io/TOTINAV/`).
+2. Appuyer sur le bouton **Installer l’application** (ou **Installer sur Android**) affiché à l’accueil ou dans la barre supérieure, **ou** ouvrir le menu Chrome **`⋮`** en haut à droite puis choisir **« Installer l’application »** / **« Ajouter à l’écran d’accueil »**.
+3. Confirmer l’ajout : l’icône **TÒTINAV** apparaît sur votre écran d’accueil Android.
+4. Lancer le jeu depuis cette icône : **TÒTINAV** s’ouvre en mode application autonome sans barre de navigateur, reste jouable **hors ligne**, sauvegarde vos données localement et se met à jour automatiquement dès qu’une nouvelle version est publiée.

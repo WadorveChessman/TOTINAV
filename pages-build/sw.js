@@ -67,7 +67,7 @@ if (!self.define) {
     });
   };
 }
-define(['./workbox-7e5eb42b'], (function (workbox) { 'use strict';
+define(['./workbox-5ccb27be'], (function (workbox) { 'use strict';
 
   self.skipWaiting();
   workbox.clientsClaim();
@@ -78,22 +78,34 @@ define(['./workbox-7e5eb42b'], (function (workbox) { 'use strict';
    */
   workbox.precacheAndRoute([{
     "url": "pwa-maskable-512x512.png",
-    "revision": "f4d0564c9b5e7bc6946629265164358b"
+    "revision": "529056f678afc76585850a40607fe998"
   }, {
     "url": "pwa-512x512.png",
-    "revision": "ded40c0840aeec414d14317b0de54e60"
+    "revision": "50cda8b09101f768fdf6551cf2151af1"
   }, {
     "url": "pwa-192x192.png",
-    "revision": "e7bc6d2efb1c6c4bcd17f5244897f3b7"
+    "revision": "aefc690a6fbb24aeaed4c2a21bdafbb8"
   }, {
     "url": "index.html",
-    "revision": "6a5a424bad00d4b232531aa7cf20d114"
+    "revision": "409f534bd11a1dffc95f90603c42526d"
   }, {
     "url": "icon.svg",
     "revision": "77f45983ab72c426ed8f588052debcb5"
   }, {
+    "url": "favicon.ico",
+    "revision": "f6f6968a34361986b81c7262bb4b4c84"
+  }, {
+    "url": "favicon-48x48.png",
+    "revision": "90c6de8eedf5cb203dd7b7948b11f0d7"
+  }, {
+    "url": "favicon-32x32.png",
+    "revision": "895323b0b846dfbbfb7148128b222b18"
+  }, {
+    "url": "favicon-16x16.png",
+    "revision": "98d5faa4d85332367b4723f76875c9df"
+  }, {
     "url": "apple-touch-icon.png",
-    "revision": "ce19e57a37353a03509ce97863aff6cf"
+    "revision": "befdc27029ae31e28fc38c512c5c37ae"
   }, {
     "url": "assets/workbox-window.prod.es5-Bd17z0YL.js",
     "revision": null
@@ -111,24 +123,54 @@ define(['./workbox-7e5eb42b'], (function (workbox) { 'use strict';
     "revision": null
   }, {
     "url": "apple-touch-icon.png",
-    "revision": "ce19e57a37353a03509ce97863aff6cf"
+    "revision": "befdc27029ae31e28fc38c512c5c37ae"
+  }, {
+    "url": "favicon-16x16.png",
+    "revision": "98d5faa4d85332367b4723f76875c9df"
+  }, {
+    "url": "favicon-32x32.png",
+    "revision": "895323b0b846dfbbfb7148128b222b18"
+  }, {
+    "url": "favicon-48x48.png",
+    "revision": "90c6de8eedf5cb203dd7b7948b11f0d7"
+  }, {
+    "url": "favicon.ico",
+    "revision": "f6f6968a34361986b81c7262bb4b4c84"
   }, {
     "url": "icon.svg",
     "revision": "77f45983ab72c426ed8f588052debcb5"
   }, {
     "url": "pwa-192x192.png",
-    "revision": "e7bc6d2efb1c6c4bcd17f5244897f3b7"
+    "revision": "aefc690a6fbb24aeaed4c2a21bdafbb8"
   }, {
     "url": "pwa-512x512.png",
-    "revision": "ded40c0840aeec414d14317b0de54e60"
+    "revision": "50cda8b09101f768fdf6551cf2151af1"
   }, {
     "url": "pwa-maskable-512x512.png",
-    "revision": "f4d0564c9b5e7bc6946629265164358b"
+    "revision": "529056f678afc76585850a40607fe998"
   }, {
     "url": "manifest.webmanifest",
-    "revision": "7315bdb5b4a50a456be494fdc8e7e317"
+    "revision": "d471a588d93447098ea0fda4a5917e6c"
   }], {});
   workbox.cleanupOutdatedCaches();
-  workbox.registerRoute(new workbox.NavigationRoute(workbox.createHandlerBoundToURL("index.html")));
+  workbox.registerRoute(new workbox.NavigationRoute(workbox.createHandlerBoundToURL("./index.html")));
+  workbox.registerRoute(/^https:\/\/fonts\.googleapis\.com\/.*/i, new workbox.StaleWhileRevalidate({
+    "cacheName": "totinav-google-fonts-css",
+    plugins: [new workbox.ExpirationPlugin({
+      maxEntries: 10,
+      maxAgeSeconds: 2592000
+    }), new workbox.CacheableResponsePlugin({
+      statuses: [0, 200]
+    })]
+  }), 'GET');
+  workbox.registerRoute(/^https:\/\/fonts\.gstatic\.com\/.*/i, new workbox.CacheFirst({
+    "cacheName": "totinav-google-fonts-files",
+    plugins: [new workbox.ExpirationPlugin({
+      maxEntries: 20,
+      maxAgeSeconds: 31536000
+    }), new workbox.CacheableResponsePlugin({
+      statuses: [0, 200]
+    })]
+  }), 'GET');
 
 }));
