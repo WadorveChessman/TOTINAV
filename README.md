@@ -1,4 +1,4 @@
-# TÒTINAV — Wout Lanmè Tòti a
+# TÒTINAV — Wout Lanmè Zile latòti a
 
 **Un jeu développé par ING. Worvensky-Wadson PIERRE**  
 *Simulation maritime haïtienne 2D entre l’Île de la Tortue et la Grande Terre.*  
