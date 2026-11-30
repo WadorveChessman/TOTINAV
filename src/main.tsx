@@ -60,6 +60,8 @@ class AppErrorBoundary extends Component<{ children: ReactNode }, ErrorBoundaryS
   }
 }
 
+(window as unknown as { __TOTINAV_BOOTED__?: boolean }).__TOTINAV_BOOTED__ = true;
+
 createRoot(document.getElementById('root')!).render(
   <AppErrorBoundary>
     <App />

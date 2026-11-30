@@ -31,7 +31,7 @@
   </head>
   <body style="background-color:#020617;color:#f1f5f9;" class="bg-slate-950 text-slate-100 antialiased selection:bg-amber-500/30">
     <div id="root">
-      <div style="min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:#020617;color:#f1f5f9;font-family:system-ui,sans-serif;padding:24px;text-align:center;">
+      <div id="totinav-boot-loader" style="min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:#020617;color:#f1f5f9;font-family:system-ui,sans-serif;padding:24px;text-align:center;">
         <div style="width:42px;height:42px;border-radius:9999px;border:3px solid rgba(251,191,36,0.2);border-top-color:#fbbf24;animation:totinavSpin 0.9s linear infinite;"></div>
         <div style="font-size:18px;font-weight:700;letter-spacing:0.06em;">TÒTINAV</div>
         <div style="font-size:12px;color:#94a3b8;">Préparation de la mer et des cartes côtières…</div>
@@ -41,12 +41,43 @@
     <!-- GH_PAGES_FALLBACK_START -->
     <script>
       (function () {
+        var isViteDev = !!document.querySelector('script[src*="/@vite/client"]');
+        if (isViteDev) return;
+
         var booted = false;
+        function showBootError() {
+          var loader = document.getElementById('totinav-boot-loader');
+          if (!loader) return;
+          loader.innerHTML =
+            '<div style="max-width:360px;padding:20px;border-radius:16px;border:1px solid #334155;background:#0f172a;text-align:center;">' +
+            '<div style="font-size:18px;font-weight:700;color:#fbbf24;margin-bottom:8px;">TÒTINAV</div>' +
+            '<div style="font-size:13px;color:#cbd5e1;margin-bottom:14px;">Chargement interrompu. Vérifiez votre connexion puis rechargez.</div>' +
+            '<button onclick="window.location.reload()" style="padding:10px 18px;border-radius:10px;border:none;background:#f59e0b;color:#020617;font-weight:700;cursor:pointer;">Recharger</button>' +
+            '</div>';
+        }
+
+        function rewriteStaticAssetLinks() {
+          var links = document.querySelectorAll('link[rel*="icon"], link[rel="apple-touch-icon"]');
+          for (var i = 0; i < links.length; i++) {
+            var href = links[i].getAttribute('href') || '';
+            if (href.indexOf('./') === 0 && href.indexOf('./pages-build/') !== 0) {
+              links[i].setAttribute('href', './pages-build/' + href.slice(2));
+            }
+          }
+          if (!document.querySelector('link[rel="manifest"]')) {
+            var mf = document.createElement('link');
+            mf.rel = 'manifest';
+            mf.href = './pages-build/manifest.webmanifest';
+            document.head.appendChild(mf);
+          }
+        }
+
         function loadPrebuiltPagesApp() {
-          if (booted || window.__vite_plugin_react_preamble_installed__) return;
+          if (booted || window.__TOTINAV_BOOTED__) return;
           var root = document.getElementById('root');
-          if (root && root.childNodes.length > 0) return;
+          if (root && !document.getElementById('totinav-boot-loader') && root.childNodes.length > 0) return;
           booted = true;
+          rewriteStaticAssetLinks();
           var css = document.createElement('link');
           css.rel = 'stylesheet';
           css.href = './pages-build/assets/totinav-app.css';
@@ -54,15 +85,19 @@
           var script = document.createElement('script');
           script.type = 'module';
           script.src = './pages-build/assets/totinav-app.js';
+          script.onerror = showBootError;
           document.body.appendChild(script);
         }
+
         var devScript = document.getElementById('totinav-dev-entry');
         if (devScript) {
           devScript.addEventListener('error', loadPrebuiltPagesApp);
         }
-        window.addEventListener('DOMContentLoaded', function () {
-          setTimeout(loadPrebuiltPagesApp, 450);
-        });
+        if (document.readyState === 'loading') {
+          window.addEventListener('DOMContentLoaded', loadPrebuiltPagesApp);
+        } else {
+          loadPrebuiltPagesApp();
+        }
       })();
     </script>
     <!-- GH_PAGES_FALLBACK_END -->

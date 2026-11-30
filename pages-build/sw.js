@@ -78,34 +78,34 @@ define(['./workbox-5ccb27be'], (function (workbox) { 'use strict';
    */
   workbox.precacheAndRoute([{
     "url": "pwa-maskable-512x512.png",
-    "revision": "529056f678afc76585850a40607fe998"
+    "revision": "66074e9ce231209ceaa14f08fe9a6176"
   }, {
     "url": "pwa-512x512.png",
-    "revision": "50cda8b09101f768fdf6551cf2151af1"
+    "revision": "67abe7f84985a026df3d414b486906c9"
   }, {
     "url": "pwa-192x192.png",
-    "revision": "aefc690a6fbb24aeaed4c2a21bdafbb8"
+    "revision": "9216ffe8a8e695d5e89d79dc788ce08b"
   }, {
     "url": "index.html",
-    "revision": "409f534bd11a1dffc95f90603c42526d"
+    "revision": "a3466bfa4057819b4e6a244aa443947e"
   }, {
     "url": "icon.svg",
     "revision": "77f45983ab72c426ed8f588052debcb5"
   }, {
     "url": "favicon.ico",
-    "revision": "f6f6968a34361986b81c7262bb4b4c84"
+    "revision": "ef0098ef666e56c1b6f31aece2965d35"
   }, {
     "url": "favicon-48x48.png",
-    "revision": "90c6de8eedf5cb203dd7b7948b11f0d7"
+    "revision": "4a06311b4ff7fdc1feca569a662911ad"
   }, {
     "url": "favicon-32x32.png",
-    "revision": "895323b0b846dfbbfb7148128b222b18"
+    "revision": "2992673465601b428e6a8319dfbc5b44"
   }, {
     "url": "favicon-16x16.png",
-    "revision": "98d5faa4d85332367b4723f76875c9df"
+    "revision": "e09d50363c8954d2ac9d914f41960f39"
   }, {
     "url": "apple-touch-icon.png",
-    "revision": "befdc27029ae31e28fc38c512c5c37ae"
+    "revision": "a17d9aeeb355870be274d4c83b1d24ce"
   }, {
     "url": "assets/workbox-window.prod.es5-Bd17z0YL.js",
     "revision": null
@@ -122,32 +122,35 @@ define(['./workbox-5ccb27be'], (function (workbox) { 'use strict';
     "url": "assets/totinav-app.css",
     "revision": null
   }, {
+    "url": "assets/images/logo-totinav.png",
+    "revision": null
+  }, {
     "url": "apple-touch-icon.png",
-    "revision": "befdc27029ae31e28fc38c512c5c37ae"
+    "revision": "a17d9aeeb355870be274d4c83b1d24ce"
   }, {
     "url": "favicon-16x16.png",
-    "revision": "98d5faa4d85332367b4723f76875c9df"
+    "revision": "e09d50363c8954d2ac9d914f41960f39"
   }, {
     "url": "favicon-32x32.png",
-    "revision": "895323b0b846dfbbfb7148128b222b18"
+    "revision": "2992673465601b428e6a8319dfbc5b44"
   }, {
     "url": "favicon-48x48.png",
-    "revision": "90c6de8eedf5cb203dd7b7948b11f0d7"
+    "revision": "4a06311b4ff7fdc1feca569a662911ad"
   }, {
     "url": "favicon.ico",
-    "revision": "f6f6968a34361986b81c7262bb4b4c84"
+    "revision": "ef0098ef666e56c1b6f31aece2965d35"
   }, {
     "url": "icon.svg",
     "revision": "77f45983ab72c426ed8f588052debcb5"
   }, {
     "url": "pwa-192x192.png",
-    "revision": "aefc690a6fbb24aeaed4c2a21bdafbb8"
+    "revision": "9216ffe8a8e695d5e89d79dc788ce08b"
   }, {
     "url": "pwa-512x512.png",
-    "revision": "50cda8b09101f768fdf6551cf2151af1"
+    "revision": "67abe7f84985a026df3d414b486906c9"
   }, {
     "url": "pwa-maskable-512x512.png",
-    "revision": "529056f678afc76585850a40607fe998"
+    "revision": "66074e9ce231209ceaa14f08fe9a6176"
   }, {
     "url": "manifest.webmanifest",
     "revision": "d471a588d93447098ea0fda4a5917e6c"
