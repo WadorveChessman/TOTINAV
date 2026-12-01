@@ -43,6 +43,33 @@ export function renderDetailedBoat(
 
   ctx.scale(heelCos, 1);
 
+  // Speed-proportional bow waterline foam V-crest (zero when stationary)
+  const waterSpeed = Math.max(0, state.speedThroughWaterKnots ?? state.speedKnots ?? 0);
+  if (!state.grounded && !state.sunk && waterSpeed > 0.6) {
+    const foamStrength = Math.min(1, waterSpeed / Math.max(10, spec.maxSpeedKnots * 0.85));
+    const ripple = Math.sin(extras.timeSec * (8 + waterSpeed * 0.5)) * 1.2;
+    ctx.strokeStyle = `rgba(240, 253, 255, ${(0.22 + foamStrength * 0.5).toFixed(2)})`;
+    ctx.lineWidth = 1.6 + foamStrength * 1.6;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    if (isCatamaran) {
+      const amaOffset = halfW * 0.7;
+      for (const side of [-1, 1]) {
+        const bx = side * amaOffset;
+        ctx.moveTo(bx, -halfL * 1.02);
+        ctx.quadraticCurveTo(bx - halfW * 0.25, -halfL * 0.35, bx - halfW * 0.34 - ripple * 0.3, halfL * 0.45);
+        ctx.moveTo(bx, -halfL * 1.02);
+        ctx.quadraticCurveTo(bx + halfW * 0.25, -halfL * 0.35, bx + halfW * 0.34 + ripple * 0.3, halfL * 0.45);
+      }
+    } else {
+      ctx.moveTo(0, -halfL * 1.02);
+      ctx.quadraticCurveTo(-halfW * 0.85, -halfL * 0.38, -halfW * (1.02 + foamStrength * 0.14) - ripple * 0.35, halfL * 0.55);
+      ctx.moveTo(0, -halfL * 1.02);
+      ctx.quadraticCurveTo(halfW * 0.85, -halfL * 0.38, halfW * (1.02 + foamStrength * 0.14) + ripple * 0.35, halfL * 0.55);
+    }
+    ctx.stroke();
+  }
+
   if (isCatamaran) {
     renderCatamaranHull(ctx, state, spec, halfL, halfW, extras);
   } else {

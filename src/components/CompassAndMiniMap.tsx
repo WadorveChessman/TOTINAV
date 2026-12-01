@@ -7,6 +7,7 @@ interface CompassProps {
   cameraRotationRad: number;
   windDirRad: number;
   bearingToDestRad: number;
+  showHeadingText?: boolean;
 }
 
 export const MarineCompass: React.FC<CompassProps> = ({
@@ -14,6 +15,7 @@ export const MarineCompass: React.FC<CompassProps> = ({
   cameraRotationRad,
   windDirRad,
   bearingToDestRad,
+  showHeadingText = true,
 }) => {
   const headingDeg = radToDeg360(boatHeadingRad);
   const cardinal = getCardinalLabel(headingDeg);
@@ -23,8 +25,12 @@ export const MarineCompass: React.FC<CompassProps> = ({
   const windDeg = ((windDirRad + cameraRotationRad) * 180) / Math.PI;
 
   return (
-    <div className="flex items-center gap-2.5 rounded-xl border border-slate-700/70 bg-slate-950/85 px-2.5 py-2 backdrop-blur-md">
-      <div className="relative h-14 w-14 shrink-0 rounded-full border border-slate-600 bg-slate-900/90 flex items-center justify-center">
+    <div
+      className={`flex items-center gap-2 rounded-xl border border-slate-700/75 bg-slate-950/88 backdrop-blur-md shadow-lg ${
+        showHeadingText ? 'px-2 py-1.5 sm:px-2.5 sm:py-2' : 'p-1 sm:p-1.5'
+      }`}
+    >
+      <div className="relative h-10 w-10 sm:h-12 sm:w-12 shrink-0 rounded-full border border-slate-600/90 bg-slate-900/95 flex items-center justify-center">
         {/* Rotating compass rose matching current camera orientation */}
         <svg
           viewBox="0 0 100 100"
@@ -55,7 +61,7 @@ export const MarineCompass: React.FC<CompassProps> = ({
           style={{ transform: `rotate(${destDeg}deg)` }}
           title="Relèvement destination"
         >
-          <span className="mt-0.5 h-2.5 w-2.5 rounded-full bg-amber-400 ring-2 ring-slate-950" />
+          <span className="mt-0.5 h-2 w-2 sm:h-2.5 sm:w-2.5 rounded-full bg-amber-400 ring-2 ring-slate-950" />
         </div>
 
         {/* Wind vector indicator */}
@@ -64,16 +70,18 @@ export const MarineCompass: React.FC<CompassProps> = ({
           style={{ transform: `rotate(${windDeg}deg)` }}
           title="Direction du vent"
         >
-          <span className="mt-1.5 h-2 w-0.5 bg-cyan-400" />
+          <span className="mt-1 h-1.5 sm:h-2 w-0.5 bg-cyan-400" />
         </div>
       </div>
 
-      <div className="min-w-[66px]">
-        <div className="text-[11px] text-slate-400">Cap</div>
-        <div className="font-mono text-base font-bold text-white tabular-nums leading-tight">
-          {String(headingDeg).padStart(3, '0')}° <span className="text-amber-400">{cardinal}</span>
+      {showHeadingText && (
+        <div className="min-w-[62px]">
+          <div className="text-[10px] text-slate-400">Cap</div>
+          <div className="font-mono text-sm sm:text-base font-bold text-white tabular-nums leading-tight">
+            {String(headingDeg).padStart(3, '0')}° <span className="text-amber-400">{cardinal}</span>
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 };
@@ -165,12 +173,16 @@ export const NorthFixedMiniMap: React.FC<MiniMapProps> = ({
   }, [boatX, boatY, boatHeadingRad, targetPortId, hasGps, unlockedPortIds]);
 
   return (
-    <div className="relative rounded-xl border border-slate-700/70 bg-slate-950/85 p-1.5 backdrop-blur-md">
-      <div className="mb-1 flex items-center justify-between px-1 text-[10px] font-medium text-slate-300">
-        <span>Nord fixe</span>
-        <span className="font-mono text-amber-400">N ↑</span>
+    <div className="relative rounded-xl border border-slate-700/75 bg-slate-950/88 p-1 sm:p-1.5 backdrop-blur-md shadow-lg">
+      <div className="pointer-events-none absolute right-2 top-1.5 z-10 rounded bg-slate-950/80 px-1 py-0.5 font-mono text-[9px] font-bold text-amber-400 leading-none">
+        N↑
       </div>
-      <canvas ref={canvasRef} width={152} height={90} className="block rounded-lg border border-slate-800" />
+      <canvas
+        ref={canvasRef}
+        width={152}
+        height={90}
+        className="block h-[50px] w-[84px] sm:h-[78px] sm:w-[132px] rounded-lg border border-slate-800/90"
+      />
     </div>
   );
 };

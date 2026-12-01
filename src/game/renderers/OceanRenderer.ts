@@ -39,36 +39,70 @@ export function renderWorldOceanDetails(
   waves: DynamicWave[],
   timeSec: number
 ): void {
-  // Render animated sea swells & sunlight glints in a grid around the camera (fast & bounded!)
+  // 1. Lightweight world-anchored surface ripples & sunlit flecks (clear reference for boat speed far from shore)
   const span = Math.max(viewW, viewH) * 0.85;
-  const step = 95;
-  const startX = Math.floor((camX - span) / step) * step;
-  const endX = camX + span;
-  const startY = Math.floor((camY - span) / step) * step;
-  const endY = camY + span;
+  const step = 88;
+  const startCellX = Math.floor((camX - span) / step);
+  const endCellX = Math.ceil((camX + span) / step);
+  const startCellY = Math.floor((camY - span) / step);
+  const endCellY = Math.ceil((camY + span) / step);
 
+  const crestAngle = weather.windDirRad + Math.PI * 0.5;
+  const cCos = Math.cos(crestAngle);
+  const cSin = Math.sin(crestAngle);
   const windSin = Math.sin(weather.windDirRad);
   const windCos = -Math.cos(weather.windDirRad);
-  const drift = timeSec * (18 + weather.windSpeedKmh * 0.5);
+  const swellShift = (timeSec * (10 + weather.windSpeedKmh * 0.35)) % step;
 
-  ctx.lineWidth = 1.6;
-  for (let gx = startX; gx <= endX; gx += step) {
-    for (let gy = startY; gy <= endY; gy += step) {
-      const hash = Math.sin(gx * 0.017 + gy * 0.031);
-      const wx = gx + ((drift * windSin) % step) + hash * 16;
-      const wy = gy + ((drift * windCos) % step) + Math.cos(gx * 0.021) * 16;
-      const alpha = 0.08 + Math.min(0.24, weather.waveHeightM * 0.07);
-      ctx.strokeStyle = `rgba(186, 230, 253, ${alpha.toFixed(2)})`;
-      ctx.save();
-      ctx.translate(wx, wy);
-      ctx.rotate(weather.windDirRad + Math.PI * 0.5);
-      ctx.beginPath();
-      ctx.moveTo(-16, 0);
-      ctx.quadraticCurveTo(0, -4 - weather.waveHeightM * 2, 16, 0);
-      ctx.stroke();
-      ctx.restore();
+  // Fixed world-grid micro-glints / water texture (zero ctx.save/restore per cell for smooth mobile FPS)
+  const glintAlpha = weather.seaState === 'tempete' ? 0.08 : 0.14;
+  ctx.fillStyle = `rgba(224, 242, 254, ${glintAlpha})`;
+  ctx.beginPath();
+  for (let ix = startCellX; ix <= endCellX; ix++) {
+    for (let iy = startCellY; iy <= endCellY; iy++) {
+      const h1 = Math.sin(ix * 12.9898 + iy * 78.233) * 43758.5453;
+      const frac1 = h1 - Math.floor(h1);
+      const h2 = Math.sin(ix * 39.346 + iy * 11.135) * 24634.6345;
+      const frac2 = h2 - Math.floor(h2);
+
+      const ax = ix * step + (frac1 - 0.5) * step * 0.72;
+      const ay = iy * step + (frac2 - 0.5) * step * 0.72;
+      const shimmer = 0.7 + 0.5 * Math.sin(timeSec * 2.1 + frac1 * 6.28);
+      const r = (1.1 + frac2 * 0.9) * shimmer;
+      ctx.moveTo(ax + r, ay);
+      ctx.arc(ax, ay, r, 0, Math.PI * 2);
     }
   }
+  ctx.fill();
+
+  // Batched wind-aligned sea wavelets
+  const waveAlpha = 0.09 + Math.min(0.22, weather.waveHeightM * 0.065);
+  const crestBow = 4 + weather.waveHeightM * 2.1;
+  ctx.strokeStyle = `rgba(186, 230, 253, ${waveAlpha.toFixed(2)})`;
+  ctx.lineWidth = 1.5;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  for (let ix = startCellX; ix <= endCellX; ix++) {
+    for (let iy = startCellY; iy <= endCellY; iy++) {
+      const hash = Math.sin(ix * 1.49 + iy * 2.71);
+      const hash2 = Math.cos(ix * 1.87 - iy * 1.13);
+      const wx = ix * step + swellShift * windSin + hash * 18;
+      const wy = iy * step + swellShift * windCos + hash2 * 18;
+
+      const x0 = wx - cCos * 14;
+      const y0 = wy - cSin * 14;
+      const x1 = wx + cCos * 14;
+      const y1 = wy + cSin * 14;
+      // Normal perpendicular to crest line
+      const cx = wx + cSin * crestBow;
+      const cy = wy - cCos * crestBow;
+
+      ctx.moveTo(x0, y0);
+      ctx.quadraticCurveTo(cx, cy, x1, y1);
+    }
+  }
+  ctx.stroke();
+
 
   // Render dynamic traveling big waves (obstacles the captain must avoid or meet bow-first!)
   for (const w of waves) {

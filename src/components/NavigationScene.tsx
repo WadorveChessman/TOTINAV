@@ -2,17 +2,21 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Anchor,
+  ChevronDown,
+  ChevronUp,
   Compass,
   Flag,
   Fuel,
   Gauge,
   Navigation2,
+  Pause,
   RotateCcw,
   RotateCw,
   ShieldAlert,
   Waves,
   Wind,
   Wrench,
+  X,
 } from 'lucide-react';
 import { audioEngine } from '../game/audio/AudioEngine';
 import { getBoatSpec } from '../game/data/boats';
@@ -98,6 +102,10 @@ export const NavigationScene: React.FC<NavigationSceneProps> = ({
   const [paused, setPaused] = useState(false);
   const [confirmAbort, setConfirmAbort] = useState(false);
   const [repairKitUsed, setRepairKitUsed] = useState(false);
+  const [showSecondaryHud, setShowSecondaryHud] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 1024 : true
+  );
+  const [dismissedAlerts, setDismissedAlerts] = useState<string[]>([]);
   const [cameraMode, setCameraMode] = useState<CameraMode>(save.settings.preferredCameraMode);
   const [hud, setHud] = useState({
     x: originPort.x,
@@ -146,6 +154,7 @@ export const NavigationScene: React.FC<NavigationSceneProps> = ({
     reefUp: false,
   });
   const joystickRef = useRef({ active: false, dx: 0, dy: 0, startX: 0, startY: 0, curX: 0, curY: 0 });
+  const joyKnobRef = useRef<HTMLDivElement | null>(null);
   const cameraRef = useRef<CameraSystem>(new CameraSystem());
   const boatRef = useRef<BoatNavState>({
     x: originPort.x,
@@ -264,6 +273,37 @@ export const NavigationScene: React.FC<NavigationSceneProps> = ({
       delta < 0
         ? `Voilure réduite à ${Math.round(b.sailAreaPct * 100)}% (prise de ris)`
         : `Voilure hissée à ${Math.round(b.sailAreaPct * 100)}%`;
+  };
+
+  const isOrdinaryMessage = (msg: string | null): boolean => {
+    if (!msg) return false;
+    return (
+      msg.startsWith('Voilure réduite') ||
+      msg.startsWith('Voilure hissée') ||
+      msg.startsWith('Kit de réparation') ||
+      msg.includes('prise en remorque')
+    );
+  };
+
+  useEffect(() => {
+    if (!hud.impactBanner || !isOrdinaryMessage(hud.impactBanner)) return;
+    const msgAtSchedule = hud.impactBanner;
+    const timer = window.setTimeout(() => {
+      if (boatRef.current.lastImpactMsg === msgAtSchedule) {
+        boatRef.current.lastImpactMsg = null;
+      }
+      setHud((prev) => (prev.impactBanner === msgAtSchedule ? { ...prev, impactBanner: null } : prev));
+    }, 3500);
+    return () => window.clearTimeout(timer);
+  }, [hud.impactBanner]);
+
+  const handleDismissImpactBanner = () => {
+    boatRef.current.lastImpactMsg = null;
+    setHud((prev) => ({ ...prev, impactBanner: null }));
+  };
+
+  const handleDismissWeatherAlert = (alertText: string) => {
+    setDismissedAlerts((prev) => (prev.includes(alertText) ? prev : [...prev, alertText]));
   };
 
   useEffect(() => {
@@ -709,22 +749,31 @@ export const NavigationScene: React.FC<NavigationSceneProps> = ({
       curX: pt.clientX,
       curY: pt.clientY,
     };
+    if (joyKnobRef.current) {
+      joyKnobRef.current.style.transform = 'translate3d(0px, 0px, 0px)';
+    }
   };
   const handleJoyMove = (e: React.TouchEvent | React.MouseEvent) => {
     if (!joystickRef.current.active) return;
     const pt = 'touches' in e ? e.touches[0] : e;
-    const maxR = 42;
+    const maxR = 36;
     const dx = Math.max(-1, Math.min(1, (pt.clientX - joystickRef.current.startX) / maxR));
     const dy = Math.max(-1, Math.min(1, (pt.clientY - joystickRef.current.startY) / maxR));
     joystickRef.current.dx = dx;
     joystickRef.current.dy = dy;
     joystickRef.current.curX = pt.clientX;
     joystickRef.current.curY = pt.clientY;
+    if (joyKnobRef.current) {
+      joyKnobRef.current.style.transform = `translate3d(${(dx * 22).toFixed(1)}px, ${(dy * 22).toFixed(1)}px, 0px)`;
+    }
   };
   const handleJoyEnd = () => {
     joystickRef.current.active = false;
     joystickRef.current.dx = 0;
     joystickRef.current.dy = 0;
+    if (joyKnobRef.current) {
+      joyKnobRef.current.style.transform = 'translate3d(0px, 0px, 0px)';
+    }
   };
 
   const seaLabels: Record<WeatherState['seaState'], string> = {
@@ -740,139 +789,145 @@ export const NavigationScene: React.FC<NavigationSceneProps> = ({
   const showTouch = save.settings.showTouchControls !== 'off';
   const isSailboat = boatSpec.propulsion === 'sail';
 
+  const visibleAlerts = hud.alerts.filter((a) => !dismissedAlerts.includes(a));
+  const criticalImpact = hud.impactBanner && !isOrdinaryMessage(hud.impactBanner);
+
   return (
     <div className="relative h-screen w-screen overflow-hidden bg-slate-950 select-none">
       <canvas ref={canvasRef} className="block h-full w-full touch-none-canvas" />
 
-      {/* Modern Captain's Top Telemetry Dashboard */}
-      <div className="pointer-events-none fixed inset-x-0 top-0 z-20 flex flex-wrap items-start justify-between gap-2 p-2 sm:p-3.5">
-        {/* Left: Marine Compass + Speed (STW/SOG) + Heading + Destination */}
-        <div className="pointer-events-auto flex flex-wrap items-start gap-2">
+      {/* Compact Top Navigation HUD (Single Row on Portrait & Landscape) */}
+      <div className="pointer-events-none fixed inset-x-0 top-0 z-20 flex items-start justify-between gap-1.5 p-1.5 sm:p-3 pt-safe [@media(max-height:480px)]:p-1.5">
+        {/* Left: Pure Compass Rose + Unified Compact Speed / Heading / Vitals Card */}
+        <div className="pointer-events-auto flex items-start gap-1.5 min-w-0">
           <MarineCompass
             boatHeadingRad={hud.headingRad}
             cameraRotationRad={hud.camRotRad}
             windDirRad={hud.windDirRad}
             bearingToDestRad={hud.bearingRad}
+            showHeadingText={false}
           />
 
-          <div className="rounded-xl border border-slate-700/75 bg-slate-950/88 px-3 py-2 backdrop-blur-md shadow-xl">
-            <div className="flex items-center gap-3">
+          <div className="rounded-xl border border-slate-700/75 bg-slate-950/88 px-2 py-1 sm:px-3 sm:py-1.5 backdrop-blur-md shadow-lg min-w-0">
+            <div className="flex items-center gap-2 sm:gap-3">
               <div>
-                <div className="text-[10px] uppercase tracking-wider text-slate-400">Vitesse fond (SOG)</div>
-                <div className="font-mono text-base font-bold text-cyan-300 tabular-nums leading-tight">
-                  {hud.sogKnots.toFixed(1)} <span className="text-[11px] font-normal text-slate-400">nds</span>{' '}
-                  <span className="text-[11px] font-normal text-slate-400">({sogKmh} km/h)</span>
+                <div className="font-mono text-sm sm:text-base font-bold text-cyan-300 tabular-nums leading-tight">
+                  {hud.sogKnots.toFixed(1)} <span className="text-[10px] font-normal text-slate-400">nds</span>
+                  <span className="hidden sm:inline text-[10px] font-normal text-slate-400"> ({sogKmh} km/h)</span>
                 </div>
-                <div className="text-[10px] font-mono text-slate-400 tabular-nums">
-                  Surface: {hud.stwKnots.toFixed(1)} nds
-                  {Math.abs(hud.currentAssistKnots) >= 0.2 && (
-                    <span className={hud.currentAssistKnots > 0 ? ' text-emerald-400' : ' text-amber-400'}>
-                      {' '}· Courant {hud.currentAssistKnots > 0 ? '+' : ''}{hud.currentAssistKnots.toFixed(1)}
-                    </span>
-                  )}
+                <div className="text-[10px] text-slate-400 leading-tight">
+                  Fond · <span className="font-mono text-slate-300">{hud.distNm.toFixed(1)} NM</span>
                 </div>
               </div>
 
-              <div className="h-9 w-px bg-slate-800" />
+              <div className="h-7 w-px bg-slate-800 shrink-0" />
 
-              <div>
-                <div className="text-[10px] uppercase tracking-wider text-slate-400">Cap · {destPort.name}</div>
-                <div className="font-mono text-base font-bold text-amber-400 tabular-nums leading-tight">
+              <div className="min-w-0">
+                <div className="font-mono text-sm sm:text-base font-bold text-amber-400 tabular-nums leading-tight">
                   {String(headingDeg).padStart(3, '0')}° {getCardinalLabel(headingDeg)}
                 </div>
-                <div className="text-[10px] font-mono text-slate-300 tabular-nums">
-                  Restant: {hud.distNm.toFixed(1)} NM
+                <div className="truncate max-w-[84px] sm:max-w-[140px] text-[10px] text-slate-300 leading-tight">
+                  {destPort.name}
                 </div>
               </div>
+            </div>
+
+            {/* Compact Primary Vitals Line */}
+            <div className="mt-1 flex items-center gap-2 border-t border-slate-800/90 pt-0.5 text-[10px] font-mono tabular-nums">
+              <span className={hud.hull < 40 ? 'text-red-400 font-semibold' : 'text-emerald-400'}>
+                Coque {hud.hull}%
+              </span>
+              <span className={hud.stability < 38 ? 'text-red-400 font-semibold' : 'text-sky-300'}>
+                Stab {hud.stability}%
+              </span>
+              {!isSailboat ? (
+                <span className={hud.fuelL < 12 ? 'text-amber-400 font-semibold' : 'text-slate-200'}>
+                  {hud.fuelL}L
+                </span>
+              ) : (
+                <span className="text-amber-300">Ris {hud.sailAreaPct}%</span>
+              )}
             </div>
           </div>
         </div>
 
-        {/* Right: Vessel Propulsion / Sail Telemetry + Environment + North-Fixed Mini-Map */}
-        <div className="pointer-events-auto flex items-start gap-2">
-          <div className="hidden lg:flex flex-col gap-1.5 rounded-xl border border-slate-700/75 bg-slate-950/88 px-3.5 py-2 backdrop-blur-md text-xs shadow-xl">
-            {/* Row 1: Vessel Systems */}
-            <div className="flex items-center gap-3.5">
-              <div>
-                <span className="text-[10px] text-slate-400 block">Coque</span>
-                <span className={`font-mono font-bold tabular-nums ${hud.hull < 40 ? 'text-red-400' : 'text-emerald-400'}`}>
-                  {hud.hull}%
-                </span>
-              </div>
-              <div>
-                <span className="text-[10px] text-slate-400 block">Stabilité / Risque</span>
-                <span className={`font-mono font-bold tabular-nums ${hud.stability < 38 ? 'text-red-400' : 'text-sky-300'}`}>
-                  {hud.stability}%{' '}
-                  <span className={`text-[10px] ${hud.capsizeRiskPct >= 40 ? 'text-rose-400' : 'text-slate-400'}`}>
-                    ({hud.capsizeRiskPct}%)
+        {/* Right: Discrete Details Toggle + Pause + Compact North-Fixed Mini-Map */}
+        <div className="pointer-events-auto flex items-start gap-1.5 shrink-0">
+          <div className="flex flex-col items-end gap-1">
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => setShowSecondaryHud((v) => !v)}
+                className="inline-flex min-h-[30px] items-center gap-1 rounded-lg border border-slate-700/80 bg-slate-950/88 px-2 py-1 text-[10px] sm:text-[11px] font-medium text-slate-200 hover:bg-slate-800 backdrop-blur-md"
+                aria-expanded={showSecondaryHud}
+                title="Afficher ou masquer les informations secondaires"
+              >
+                <span>Infos</span>
+                {showSecondaryHud ? <ChevronUp className="h-3 w-3 text-cyan-400" /> : <ChevronDown className="h-3 w-3 text-slate-400" />}
+              </button>
+              <button
+                type="button"
+                onClick={() => setPaused(true)}
+                className="inline-flex min-h-[30px] min-w-[30px] items-center justify-center rounded-lg border border-slate-700/80 bg-slate-950/88 p-1.5 text-slate-200 hover:bg-slate-800 backdrop-blur-md"
+                aria-label="Mettre en pause"
+                title="Pause (Échap)"
+              >
+                <Pause className="h-3.5 w-3.5" />
+              </button>
+            </div>
+
+            {/* Collapsible Discrete Secondary Telemetry Panel */}
+            {showSecondaryHud && (
+              <div className="w-[210px] sm:w-[290px] rounded-xl border border-slate-700/75 bg-slate-950/90 px-2.5 py-1.5 backdrop-blur-md text-[10px] sm:text-[11px] font-mono tabular-nums text-slate-200 shadow-xl">
+                <div className="flex flex-wrap items-center justify-between gap-x-2.5 gap-y-1">
+                  <span>Surface {hud.stwKnots.toFixed(1)} nds</span>
+                  {Math.abs(hud.currentAssistKnots) >= 0.2 && (
+                    <span className={hud.currentAssistKnots > 0 ? 'text-emerald-400' : 'text-amber-400'}>
+                      Courant {hud.currentAssistKnots > 0 ? '+' : ''}{hud.currentAssistKnots.toFixed(1)}
+                    </span>
+                  )}
+                  <span className={hud.capsizeRiskPct >= 40 ? 'text-rose-400 font-semibold' : 'text-slate-400'}>
+                    Chav. {hud.capsizeRiskPct}%
                   </span>
-                </span>
+                </div>
+
+                {!isSailboat ? (
+                  <div className="mt-1 flex items-center justify-between gap-2 border-t border-slate-800/80 pt-1">
+                    <span className="flex items-center gap-1 text-cyan-300">
+                      <Gauge className="h-3 w-3" /> {hud.rpmPct}%
+                    </span>
+                    <span className={hud.engine < 40 ? 'text-red-400' : 'text-slate-300'}>
+                      Moteur {hud.engine}%
+                    </span>
+                    <span className="flex items-center gap-1 text-amber-300">
+                      <Fuel className="h-3 w-3" /> {hud.fuelL} L
+                    </span>
+                  </div>
+                ) : (
+                  <div className="mt-1 flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 border-t border-slate-800/80 pt-1">
+                    <span className="flex items-center gap-1 text-amber-300">
+                      <Wind className="h-3 w-3 text-cyan-300" />
+                      {hud.isTacking ? 'Virement' : POINT_OF_SAIL_LABELS[hud.pointOfSail]} ({hud.relativeWindDeg}°)
+                    </span>
+                    <span className="text-cyan-300">
+                      Voile {hud.sailTrimPct}% · Eff {hud.sailEfficiencyPct}%
+                    </span>
+                  </div>
+                )}
+
+                <div className="mt-1 flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 border-t border-slate-800/80 pt-1 text-slate-300">
+                  <span className="flex items-center gap-1">
+                    <Navigation2 className="h-3 w-3 text-sky-400" style={{ transform: `rotate(${windDeg}deg)` }} />
+                    {hud.windKnots} nds {getCardinalLabel(windDeg)}
+                  </span>
+                  <span className="flex items-center gap-1">
+                    <Waves className="h-3 w-3 text-cyan-400" />
+                    {seaLabels[hud.seaState]} · {hud.waveM}m
+                  </span>
+                  <span className="text-slate-400">{totalLoadKg} kg</span>
+                </div>
               </div>
-
-              {!isSailboat ? (
-                <>
-                  <div>
-                    <span className="text-[10px] text-slate-400 flex items-center gap-1">
-                      <Gauge className="w-3 h-3 text-cyan-400" /> Régime
-                    </span>
-                    <span className="font-mono font-bold text-cyan-300 tabular-nums">{hud.rpmPct}%</span>
-                  </div>
-                  <div>
-                    <span className="text-[10px] text-slate-400 block">Moteur</span>
-                    <span className={`font-mono font-bold tabular-nums ${hud.engine < 40 ? 'text-red-400' : 'text-slate-200'}`}>
-                      {hud.engine}%
-                    </span>
-                  </div>
-                  <div>
-                    <span className="text-[10px] text-slate-400 flex items-center gap-1">
-                      <Fuel className="w-3 h-3 text-amber-400" /> Carburant
-                    </span>
-                    <span className={`font-mono font-bold tabular-nums ${hud.fuelL < 12 ? 'text-amber-400' : 'text-slate-100'}`}>
-                      {hud.fuelL} L
-                    </span>
-                  </div>
-                </>
-              ) : (
-                <>
-                  <div>
-                    <span className="text-[10px] text-slate-400 flex items-center gap-1">
-                      <Wind className="w-3 h-3 text-cyan-300" /> Allure ({hud.relativeWindDeg}°)
-                    </span>
-                    <span className="font-semibold text-amber-300">
-                      {hud.isTacking ? 'Virement de bord' : POINT_OF_SAIL_LABELS[hud.pointOfSail]}
-                    </span>
-                  </div>
-                  <div>
-                    <span className="text-[10px] text-slate-400 block">Voile / Voilure</span>
-                    <span className="font-mono font-bold text-cyan-300 tabular-nums">
-                      {hud.sailTrimPct}% · {hud.sailAreaPct}%
-                    </span>
-                  </div>
-                  <div>
-                    <span className="text-[10px] text-slate-400 block">Efficacité</span>
-                    <span className={`font-mono font-bold tabular-nums ${hud.sailEfficiencyPct < 35 ? 'text-amber-400' : 'text-emerald-400'}`}>
-                      {hud.sailEfficiencyPct}%
-                    </span>
-                  </div>
-                </>
-              )}
-            </div>
-
-            {/* Row 2: Wind, Waves & Cargo */}
-            <div className="flex items-center justify-between gap-4 border-t border-slate-800/90 pt-1 text-[11px] font-mono tabular-nums text-slate-300">
-              <span className="flex items-center gap-1.5">
-                <Navigation2
-                  className="w-3 h-3 text-sky-400"
-                  style={{ transform: `rotate(${windDeg}deg)` }}
-                />
-                Vent {hud.windKnots} nds ({hud.windKmh} km/h) {getCardinalLabel(windDeg)}
-              </span>
-              <span className="flex items-center gap-1">
-                <Waves className="w-3 h-3 text-cyan-400" />
-                {seaLabels[hud.seaState]} · {hud.waveM} m
-              </span>
-              <span>Charge {totalLoadKg} kg</span>
-            </div>
+            )}
           </div>
 
           <NorthFixedMiniMap
@@ -886,54 +941,57 @@ export const NavigationScene: React.FC<NavigationSceneProps> = ({
         </div>
       </div>
 
-      {/* Compact Mobile / Tablet Telemetry Row */}
-      <div className="pointer-events-none fixed inset-x-0 top-[116px] z-20 flex justify-center px-2 lg:hidden">
-        <div className="flex flex-wrap items-center justify-center gap-x-2.5 gap-y-0.5 rounded-lg border border-slate-800 bg-slate-950/88 px-3 py-1 text-[11px] font-mono tabular-nums backdrop-blur-sm">
-          <span className={hud.hull < 40 ? 'text-red-400' : 'text-emerald-400'}>Coque {hud.hull}%</span>
-          <span className={hud.stability < 38 ? 'text-red-400' : 'text-sky-300'}>Stab {hud.stability}%</span>
-          <span className="text-slate-200">{hud.windKnots}nds / {hud.waveM}m</span>
-          {!isSailboat ? (
-            <>
-              <span className="text-cyan-300">RPM {hud.rpmPct}%</span>
-              <span className="text-amber-300">{hud.fuelL}L</span>
-            </>
-          ) : (
-            <span className="text-amber-300">
-              {POINT_OF_SAIL_LABELS[hud.pointOfSail].split(' ')[0]} · Eff {hud.sailEfficiencyPct}% · Ris {hud.sailAreaPct}%
-            </span>
-          )}
-        </div>
-      </div>
-
-      {/* Dynamic Weather & Reef Hazard Alerts */}
-      {(hud.reefWarning || hud.alerts.length > 0 || hud.impactBanner) && (
-        <div className="pointer-events-none fixed inset-x-0 top-36 sm:top-24 z-20 flex flex-col items-center gap-1.5 px-4">
+      {/* Non-intrusive Compact Alerts Stack (Top-aligned, never across center sea) */}
+      {(hud.reefWarning || visibleAlerts.length > 0 || hud.impactBanner) && (
+        <div className="pointer-events-none fixed inset-x-0 top-[62px] sm:top-[84px] [@media(max-height:480px)]:top-[54px] z-20 flex flex-col items-center gap-1 px-3">
           {hud.reefWarning && (
-            <div className="flex items-center gap-2 rounded-lg border border-red-500/60 bg-red-950/90 px-3 py-1.5 text-xs font-semibold text-red-200 shadow-lg">
-              <AlertTriangle className="w-4 h-4 text-red-400 shrink-0" />
-              {hud.reefWarning}
+            <div className="flex max-w-xs sm:max-w-md items-center gap-1.5 rounded-lg border border-red-500/65 bg-red-950/92 px-2.5 py-1 text-[11px] font-semibold text-red-100 shadow-lg">
+              <AlertTriangle className="h-3.5 w-3.5 text-red-400 shrink-0" />
+              <span className="truncate">{hud.reefWarning}</span>
             </div>
           )}
-          {hud.alerts.slice(0, 2).map((alert, i) => (
+          {visibleAlerts.slice(0, 1).map((alert) => (
             <div
-              key={i}
-              className="flex items-center gap-2 rounded-lg border border-amber-500/50 bg-slate-950/90 px-3 py-1.5 text-xs font-medium text-amber-200 shadow-lg"
+              key={alert}
+              className="pointer-events-auto flex max-w-xs sm:max-w-md items-center gap-1.5 rounded-lg border border-amber-500/55 bg-slate-950/92 px-2.5 py-1 text-[11px] font-medium text-amber-200 shadow-lg"
             >
-              <ShieldAlert className="w-4 h-4 text-amber-400 shrink-0" />
-              {alert}
+              <ShieldAlert className="h-3.5 w-3.5 text-amber-400 shrink-0" />
+              <span className="leading-snug">{alert}</span>
+              <button
+                type="button"
+                onClick={() => handleDismissWeatherAlert(alert)}
+                className="ml-1 rounded p-0.5 text-amber-300/80 hover:bg-amber-900/50 hover:text-white"
+                aria-label="Fermer l'alerte"
+              >
+                <X className="h-3 w-3" />
+              </button>
             </div>
           ))}
           {hud.impactBanner && (
-            <div className="rounded-lg border border-cyan-500/40 bg-slate-900/95 px-3 py-1.5 text-xs font-medium text-cyan-100 shadow-lg">
-              {hud.impactBanner}
+            <div
+              className={`${
+                criticalImpact ? 'pointer-events-auto border-rose-500/60 bg-rose-950/92 text-rose-100' : 'border-cyan-500/40 bg-slate-900/92 text-cyan-100'
+              } flex max-w-xs sm:max-w-md items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-medium shadow-lg`}
+            >
+              <span className="leading-snug">{hud.impactBanner}</span>
+              {criticalImpact && (
+                <button
+                  type="button"
+                  onClick={handleDismissImpactBanner}
+                  className="ml-1 rounded p-0.5 text-rose-200 hover:bg-rose-900/60 hover:text-white"
+                  aria-label="Acquitter le message"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              )}
             </div>
           )}
         </div>
       )}
 
-      {/* Bottom Controls: Left Touch Joystick + Right Camera / Propulsion / Sail Controls */}
-      <div className="pointer-events-none fixed inset-x-0 bottom-0 z-20 flex items-end justify-between p-3 sm:p-5 pb-safe">
-        <div className="pointer-events-auto flex flex-col items-start gap-2">
+      {/* Bottom Controls: Compact Left Joystick + Ergonomic Right Action Cluster */}
+      <div className="pointer-events-none fixed inset-x-0 bottom-0 z-20 flex items-end justify-between p-2 sm:p-4 pb-safe [@media(max-height:480px)]:p-1.5">
+        <div className="pointer-events-auto flex flex-col items-start gap-1.5">
           {showTouch && (
             <div
               onTouchStart={handleJoyStart}
@@ -943,25 +1001,25 @@ export const NavigationScene: React.FC<NavigationSceneProps> = ({
               onMouseMove={handleJoyMove}
               onMouseUp={handleJoyEnd}
               onMouseLeave={handleJoyEnd}
-              className="relative h-28 w-28 rounded-full border-2 border-slate-600/70 bg-slate-950/65 backdrop-blur-md flex items-center justify-center touch-none-canvas cursor-grab active:cursor-grabbing"
+              className="relative h-20 w-20 sm:h-24 sm:w-24 [@media(max-height:480px)]:h-[74px] [@media(max-height:480px)]:w-[74px] rounded-full border-2 border-slate-600/70 bg-slate-950/60 backdrop-blur-md flex items-center justify-center touch-none-canvas cursor-grab active:cursor-grabbing shadow-lg"
               aria-label="Joystick de barre"
             >
-              <div className="h-11 w-11 rounded-full bg-amber-500/80 border-2 border-amber-200 shadow-lg pointer-events-none" />
-              <span className="pointer-events-none absolute -top-5 text-[10px] font-medium text-slate-300">
-                Barre / Cap
-              </span>
+              <div
+                ref={joyKnobRef}
+                className="h-8 w-8 sm:h-10 sm:w-10 rounded-full bg-amber-500/85 border-2 border-amber-200 shadow-lg pointer-events-none transition-transform duration-75"
+              />
             </div>
           )}
-          <div className="hidden lg:block rounded-lg border border-slate-800 bg-slate-950/80 px-2.5 py-1.5 text-[11px] text-slate-400">
+          <div className="hidden lg:block rounded-lg border border-slate-800 bg-slate-950/80 px-2.5 py-1 text-[11px] text-slate-400">
             {isSailboat
-              ? 'Flèches/ZQSD/WASD : Barre · U/I : Choquer/Border voile · O/P : Ris · J/L : Caméra · C : Mode · Espace : Ralentir'
-              : 'Flèches/ZQSD/WASD : Naviguer · J/L : Tourner caméra · R : Réinitialiser · C : Mode caméra · Espace : Freiner'}
+              ? 'Flèches/ZQSD/WASD : Barre · U/I : Choquer/Border · O/P : Ris · J/L : Caméra · C : Mode · Espace : Ralentir'
+              : 'Flèches/ZQSD/WASD : Naviguer · J/L : Caméra · R : Réinitialiser · C : Mode · Espace : Freiner'}
           </div>
         </div>
 
-        <div className="pointer-events-auto flex flex-col items-end gap-2">
-          {/* Camera Controls */}
-          <div className="flex items-center gap-1.5 rounded-xl border border-slate-700/70 bg-slate-950/85 p-1.5 backdrop-blur-md">
+        <div className="pointer-events-auto flex flex-col items-end gap-1.5">
+          {/* Compact Camera + Utility Row */}
+          <div className="flex flex-wrap items-center justify-end gap-1 rounded-xl border border-slate-700/70 bg-slate-950/82 p-1 backdrop-blur-md">
             <button
               type="button"
               onMouseDown={() => (touchButtonsRef.current.camLeft = true)}
@@ -969,16 +1027,16 @@ export const NavigationScene: React.FC<NavigationSceneProps> = ({
               onMouseLeave={() => (touchButtonsRef.current.camLeft = false)}
               onTouchStart={() => (touchButtonsRef.current.camLeft = true)}
               onTouchEnd={() => (touchButtonsRef.current.camLeft = false)}
-              className="min-h-[40px] min-w-[40px] rounded-lg bg-slate-800/90 p-2 text-slate-200 hover:bg-slate-700 active:scale-95"
+              className="min-h-[34px] min-w-[34px] sm:min-h-[38px] sm:min-w-[38px] rounded-lg bg-slate-800/90 p-1.5 text-slate-200 hover:bg-slate-700 active:scale-95"
               title="Pivoter caméra gauche (J)"
               aria-label="Pivoter caméra gauche"
             >
-              <RotateCcw className="w-4 h-4 mx-auto" />
+              <RotateCcw className="w-3.5 h-3.5 mx-auto" />
             </button>
             <button
               type="button"
               onClick={() => cameraRef.current.resetOrientation()}
-              className="min-h-[40px] rounded-lg bg-slate-800/90 px-2.5 py-2 text-xs font-medium text-slate-200 hover:bg-slate-700 whitespace-nowrap"
+              className="min-h-[34px] sm:min-h-[38px] rounded-lg bg-slate-800/90 px-2 py-1 text-[11px] font-medium text-slate-200 hover:bg-slate-700 whitespace-nowrap"
               title="Réinitialiser l'orientation (R)"
             >
               0°
@@ -990,26 +1048,50 @@ export const NavigationScene: React.FC<NavigationSceneProps> = ({
               onMouseLeave={() => (touchButtonsRef.current.camRight = false)}
               onTouchStart={() => (touchButtonsRef.current.camRight = true)}
               onTouchEnd={() => (touchButtonsRef.current.camRight = false)}
-              className="min-h-[40px] min-w-[40px] rounded-lg bg-slate-800/90 p-2 text-slate-200 hover:bg-slate-700 active:scale-95"
+              className="min-h-[34px] min-w-[34px] sm:min-h-[38px] sm:min-w-[38px] rounded-lg bg-slate-800/90 p-1.5 text-slate-200 hover:bg-slate-700 active:scale-95"
               title="Pivoter caméra droite (L)"
               aria-label="Pivoter caméra droite"
             >
-              <RotateCw className="w-4 h-4 mx-auto" />
+              <RotateCw className="w-3.5 h-3.5 mx-auto" />
             </button>
             <button
               type="button"
               onClick={handleToggleCameraMode}
-              className="min-h-[40px] inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-3 py-2 text-xs font-semibold text-white hover:bg-sky-500 whitespace-nowrap"
+              className="min-h-[34px] sm:min-h-[38px] inline-flex items-center gap-1 rounded-lg bg-sky-600 px-2 sm:px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-sky-500 whitespace-nowrap"
               title="Changer mode caméra (C)"
             >
               <Compass className="w-3.5 h-3.5" />
-              {cameraMode === 'FIXED_NORTH' ? 'Nord fixe' : 'Caméra bateau'}
+              {cameraMode === 'FIXED_NORTH' ? 'Nord' : 'Bateau'}
+            </button>
+
+            {hasRepairKit && (
+              <button
+                type="button"
+                disabled={repairKitUsed}
+                onClick={triggerEmergencyRepair}
+                className="min-h-[34px] sm:min-h-[38px] inline-flex items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-950/90 px-2 py-1 text-[11px] font-semibold text-emerald-200 disabled:opacity-40"
+                title="Utiliser le kit de réparation (F)"
+              >
+                <Wrench className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">{repairKitUsed ? 'Utilisé' : 'Réparer'}</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setConfirmAbort(true)}
+              className="min-h-[34px] sm:min-h-[38px] inline-flex items-center gap-1 rounded-lg border border-rose-500/40 bg-rose-950/90 px-2 py-1 text-[11px] font-semibold text-rose-200 hover:bg-rose-900"
+              title="Abandonner la traversée"
+              aria-label="Abandonner"
+            >
+              <Flag className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Abandonner</span>
             </button>
           </div>
 
-          {/* Sailboat Trim & Reefing Panel (Desktop + Mobile) */}
+          {/* Sailboat Trim & Reefing Panel (Compact Single Row) */}
           {isSailboat && (
-            <div className="flex flex-wrap items-center justify-end gap-1.5 rounded-xl border border-slate-700/70 bg-slate-950/88 p-1.5 backdrop-blur-md">
+            <div className="flex items-center justify-end gap-1 rounded-xl border border-slate-700/70 bg-slate-950/82 p-1 backdrop-blur-md">
               <button
                 type="button"
                 onMouseDown={() => (touchButtonsRef.current.trimOut = true)}
@@ -1017,7 +1099,7 @@ export const NavigationScene: React.FC<NavigationSceneProps> = ({
                 onMouseLeave={() => (touchButtonsRef.current.trimOut = false)}
                 onTouchStart={() => (touchButtonsRef.current.trimOut = true)}
                 onTouchEnd={() => (touchButtonsRef.current.trimOut = false)}
-                className="min-h-[40px] rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-700"
+                className="min-h-[34px] sm:min-h-[38px] rounded-lg bg-slate-800 px-2 sm:px-2.5 py-1 text-[11px] font-semibold text-slate-200 hover:bg-slate-700"
                 title="Choquer l'écoute (U)"
               >
                 Choquer
@@ -1029,7 +1111,7 @@ export const NavigationScene: React.FC<NavigationSceneProps> = ({
                 onMouseLeave={() => (touchButtonsRef.current.trimIn = false)}
                 onTouchStart={() => (touchButtonsRef.current.trimIn = true)}
                 onTouchEnd={() => (touchButtonsRef.current.trimIn = false)}
-                className="min-h-[40px] rounded-lg bg-cyan-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-cyan-500"
+                className="min-h-[34px] sm:min-h-[38px] rounded-lg bg-cyan-600 px-2 sm:px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-cyan-500"
                 title="Border l'écoute (I)"
               >
                 Border
@@ -1037,7 +1119,7 @@ export const NavigationScene: React.FC<NavigationSceneProps> = ({
               <button
                 type="button"
                 onClick={() => handleToggleReefStep(-0.2)}
-                className="min-h-[40px] rounded-lg border border-amber-500/40 bg-amber-950/80 px-2.5 py-1.5 text-xs font-semibold text-amber-200 hover:bg-amber-900"
+                className="min-h-[34px] sm:min-h-[38px] rounded-lg border border-amber-500/40 bg-amber-950/85 px-2 py-1 text-[11px] font-semibold text-amber-200 hover:bg-amber-900"
                 title="Prendre un ris / Réduire la voilure (O)"
               >
                 Ris -
@@ -1045,7 +1127,7 @@ export const NavigationScene: React.FC<NavigationSceneProps> = ({
               <button
                 type="button"
                 onClick={() => handleToggleReefStep(0.2)}
-                className="min-h-[40px] rounded-lg border border-emerald-500/40 bg-emerald-950/80 px-2.5 py-1.5 text-xs font-semibold text-emerald-200 hover:bg-emerald-900"
+                className="min-h-[34px] sm:min-h-[38px] rounded-lg border border-emerald-500/40 bg-emerald-950/85 px-2 py-1 text-[11px] font-semibold text-emerald-200 hover:bg-emerald-900"
                 title="Hisser plus de toile (P)"
               >
                 Toile +
@@ -1053,56 +1135,33 @@ export const NavigationScene: React.FC<NavigationSceneProps> = ({
             </div>
           )}
 
-          {/* Action & Propulsion Throttle Buttons */}
-          <div className="flex flex-wrap items-center justify-end gap-2">
-            {hasRepairKit && (
+          {/* Primary Propulsion Touch Buttons */}
+          {showTouch && (
+            <div className="flex items-center gap-1.5">
               <button
                 type="button"
-                disabled={repairKitUsed}
-                onClick={triggerEmergencyRepair}
-                className="min-h-[44px] inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-950/85 px-3 py-2 text-xs font-semibold text-emerald-200 disabled:opacity-40"
+                onTouchStart={() => (touchButtonsRef.current.brake = true)}
+                onTouchEnd={() => (touchButtonsRef.current.brake = false)}
+                onMouseDown={() => (touchButtonsRef.current.brake = true)}
+                onMouseUp={() => (touchButtonsRef.current.brake = false)}
+                onMouseLeave={() => (touchButtonsRef.current.brake = false)}
+                className="min-h-[42px] sm:min-h-[46px] [@media(max-height:480px)]:min-h-[38px] rounded-xl bg-slate-800/95 border border-slate-600 px-3 py-1.5 text-xs font-semibold text-slate-200 active:bg-slate-700 shadow"
               >
-                <Wrench className="w-4 h-4" />
-                {repairKitUsed ? 'Kit utilisé' : 'Réparer (F)'}
+                Ralentir
               </button>
-            )}
-
-            <button
-              type="button"
-              onClick={() => setConfirmAbort(true)}
-              className="min-h-[44px] inline-flex items-center gap-1.5 rounded-xl border border-rose-500/40 bg-rose-950/85 px-3 py-2 text-xs font-semibold text-rose-200 hover:bg-rose-900"
-            >
-              <Flag className="w-4 h-4" />
-              Abandonner
-            </button>
-
-            {showTouch && (
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onTouchStart={() => (touchButtonsRef.current.brake = true)}
-                  onTouchEnd={() => (touchButtonsRef.current.brake = false)}
-                  onMouseDown={() => (touchButtonsRef.current.brake = true)}
-                  onMouseUp={() => (touchButtonsRef.current.brake = false)}
-                  onMouseLeave={() => (touchButtonsRef.current.brake = false)}
-                  className="min-h-[48px] rounded-xl bg-slate-800/95 border border-slate-600 px-3.5 py-2 text-xs font-semibold text-slate-200 active:bg-slate-700"
-                >
-                  Ralentir
-                </button>
-                <button
-                  type="button"
-                  onTouchStart={() => (touchButtonsRef.current.accel = true)}
-                  onTouchEnd={() => (touchButtonsRef.current.accel = false)}
-                  onMouseDown={() => (touchButtonsRef.current.accel = true)}
-                  onMouseUp={() => (touchButtonsRef.current.accel = false)}
-                  onMouseLeave={() => (touchButtonsRef.current.accel = false)}
-                  className="min-h-[48px] rounded-xl bg-amber-500 px-4 py-2 text-xs font-bold text-slate-950 active:bg-amber-400 shadow-lg"
-                >
-                  {isSailboat ? 'Prendre le vent' : 'Accélérer'}
-                </button>
-              </div>
-            )}
-          </div>
+              <button
+                type="button"
+                onTouchStart={() => (touchButtonsRef.current.accel = true)}
+                onTouchEnd={() => (touchButtonsRef.current.accel = false)}
+                onMouseDown={() => (touchButtonsRef.current.accel = true)}
+                onMouseUp={() => (touchButtonsRef.current.accel = false)}
+                onMouseLeave={() => (touchButtonsRef.current.accel = false)}
+                className="min-h-[42px] sm:min-h-[46px] [@media(max-height:480px)]:min-h-[38px] rounded-xl bg-amber-500 px-3.5 sm:px-4 py-1.5 text-xs font-bold text-slate-950 active:bg-amber-400 shadow-lg"
+              >
+                {isSailboat ? 'Prendre le vent' : 'Accélérer'}
+              </button>
+            </div>
+          )}
         </div>
       </div>
 
