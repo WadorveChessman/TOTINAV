@@ -188,8 +188,11 @@ export function stepBoatPhysics(
 
   const hasActiveDrive =
     spec.propulsion === 'motor' ? Math.abs(effectivePower) > 0.05 : Math.abs(targetSpeedKnots) > 0.6;
+  const sloopResponseBoost = spec.id === 'voilier_plaisance' ? 1.24 : 1.0;
   const accelRate =
-    (hasActiveDrive ? spec.acceleration * 0.52 * massInertiaFactor : spec.waterDrag * 0.72 * massInertiaFactor) * dt;
+    (hasActiveDrive
+      ? spec.acceleration * 0.52 * massInertiaFactor * sloopResponseBoost
+      : spec.waterDrag * 0.72 * massInertiaFactor) * dt;
   const blend = Math.min(1, accelRate);
   state.vx += (desiredVx - state.vx) * blend;
   state.vy += (desiredVy - state.vy) * blend;
@@ -205,7 +208,8 @@ export function stepBoatPhysics(
   const rightX = Math.cos(state.headingRad);
   const rightY = Math.sin(state.headingRad);
   const lateralVel = state.vx * rightX + state.vy * rightY;
-  const keelCoeff = spec.hullCount === 2 ? 4.4 : spec.propulsion === 'sail' ? 3.9 : 3.2;
+  const keelCoeff =
+    spec.hullCount === 2 ? 4.4 : spec.id === 'voilier_plaisance' ? 4.2 : spec.propulsion === 'sail' ? 3.9 : 3.2;
   const keelGrip = Math.exp(-keelCoeff * dt);
   state.vx -= rightX * lateralVel * (1 - keelGrip);
   state.vy -= rightY * lateralVel * (1 - keelGrip);

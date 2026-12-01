@@ -14,7 +14,8 @@ export interface SailStepResult {
  */
 export function computePolarPointOfSailFactor(angleFromBowDeg: number, spec: BoatSpec): number {
   const isCat = spec.hullCount === 2;
-  const isSport = spec.id === 'voilier_sportif' || spec.id === 'voilier_plaisance';
+  const isVoilier2 = spec.id === 'voilier_plaisance';
+  const isSport = spec.id === 'voilier_sportif';
 
   if (angleFromBowDeg < 34) {
     // Dead into the wind (no-go zone): zero wind drive!
@@ -22,22 +23,22 @@ export function computePolarPointOfSailFactor(angleFromBowDeg: number, spec: Boa
   }
   if (angleFromBowDeg < 50) {
     // Tight close-hauled (près serré)
-    return isSport ? 0.64 : isCat ? 0.58 : 0.5;
+    return isVoilier2 ? 0.72 : isSport ? 0.64 : isCat ? 0.58 : 0.5;
   }
   if (angleFromBowDeg < 75) {
     // Close-hauled / close reach (au près)
-    return isSport ? 0.84 : isCat ? 0.82 : 0.74;
+    return isVoilier2 ? 0.92 : isSport ? 0.84 : isCat ? 0.82 : 0.74;
   }
   if (angleFromBowDeg < 115) {
     // Beam reach (travers) — fastest for most modern hulls!
-    return isCat ? 1.14 : 1.08;
+    return isVoilier2 ? 1.12 : isCat ? 1.14 : 1.08;
   }
   if (angleFromBowDeg < 152) {
-    // Broad reach (largue) — peak speed for catamarans & modern sails
-    return isCat ? 1.22 : 1.05;
+    // Broad reach (largue / trois-quarts arrière) — peak speed for catamarans & Voilier 2
+    return isVoilier2 ? 1.2 : isCat ? 1.22 : 1.05;
   }
   // Dead downwind (vent arrière)
-  return isCat ? 0.86 : 0.82;
+  return isVoilier2 ? 1.02 : isCat ? 0.86 : 0.82;
 }
 
 /**
@@ -55,6 +56,7 @@ export function stepSailPropulsion(
   overloadPenalty: number,
   dt: number
 ): SailStepResult {
+  const isVoilier2 = spec.id === 'voilier_plaisance';
   const rel = computeRelativeWind(state.headingRad, weather.windDirRad);
   state.pointOfSail = rel.pointOfSail;
   state.relativeWindDeg = Math.round(rel.angleFromBowDeg);
@@ -75,12 +77,34 @@ export function stepSailPropulsion(
 
   // Trim alignment efficiency: best when captain matches sheet trim to point of sail
   const trimDiff = Math.abs(sailTrim - rel.optimalTrimPct);
-  const trimMatch = rel.pointOfSail === 'vent_debout' ? 0.15 : Math.max(0.35, 1.05 - trimDiff * 0.82);
+  const trimMatch = isVoilier2
+    ? rel.pointOfSail === 'vent_debout'
+      ? 0.18
+      : Math.max(0.42, 1.08 - trimDiff * 1.02)
+    : rel.pointOfSail === 'vent_debout'
+      ? 0.15
+      : Math.max(0.35, 1.05 - trimDiff * 0.82);
 
-  // Wind speed response in knots (optimal 10..22 nds; too strong without reefing destabilizes)
+  // Wind speed response in knots
   const windKnots = kmhToKnots(weather.windSpeedKmh);
   let windPowerFactor = 0;
-  if (windKnots < 2) {
+  if (isVoilier2) {
+    if (windKnots < 2) {
+      windPowerFactor = windKnots * 0.08;
+    } else if (windKnots <= 7.5) {
+      // Vent faible (3..5 nds)
+      windPowerFactor = 0.15 + ((windKnots - 2) / 5.5) * 0.2;
+    } else if (windKnots <= 14.5) {
+      // Vent modéré à soutenu (6..11 nds)
+      windPowerFactor = 0.35 + ((windKnots - 7.5) / 7) * 0.26;
+    } else if (windKnots <= 21) {
+      // Vent favorable soutenu / optimal (10..15 nds)
+      windPowerFactor = 0.61 + ((windKnots - 14.5) / 6.5) * 0.26;
+    } else {
+      // Vents forts : rendement plafonné, la réduction de voilure stabilise le navire
+      windPowerFactor = 0.87 + Math.min(0.11, (windKnots - 21) * 0.015);
+    }
+  } else if (windKnots < 2) {
     windPowerFactor = windKnots * 0.12;
   } else if (windKnots <= 18) {
     windPowerFactor = 0.25 + (windKnots / 18) * 0.85;
@@ -93,20 +117,40 @@ export function stepSailPropulsion(
   // Reefing scales sail drive smoothly (at 50% reef, ~62% drive but much less heeling!)
   const areaDriveFactor = 0.22 + sailArea * 0.78;
 
+  // Hull condition impact on hydrodynamic glide for Voilier 2
+  const hullFactor = isVoilier2
+    ? 0.68 + 0.32 * (Math.max(0, Math.min(100, state.hullIntegrity)) / 100)
+    : 1.0;
+
   // Tacking detection: crossing through wind eye with residual forward momentum
   const currentStw = state.speedThroughWaterKnots ?? state.speedKnots;
-  const isTacking = rel.pointOfSail === 'vent_debout' && Math.abs(state.angularVel) > 0.25 && currentStw > 1.8;
+  const tackAngThreshold = isVoilier2 ? 0.16 : 0.25;
+  const tackSpeedThreshold = isVoilier2 ? 1.4 : 1.8;
+  const isTacking =
+    rel.pointOfSail === 'vent_debout' &&
+    Math.abs(state.angularVel) > tackAngThreshold &&
+    currentStw > tackSpeedThreshold;
   state.isTacking = isTacking;
 
   const combinedEff = polarFactor * trimMatch * areaDriveFactor;
   state.sailEfficiencyPct = Math.round(Math.max(0, Math.min(125, combinedEff * 100)));
 
   const usableCap = Math.min(spec.maxSpeedKnots, waveEffects.usableMaxSpeedKnots);
-  let targetSpeedKnots = usableCap * combinedEff * windPowerFactor * overloadPenalty * waveEffects.speedMultiplier;
+  let targetSpeedKnots =
+    usableCap * combinedEff * windPowerFactor * overloadPenalty * hullFactor * waveEffects.speedMultiplier;
+
+  if (isVoilier2) {
+    // Preserve realistic hull speed cap so Voilier 2 never exceeds its design envelope
+    targetSpeedKnots = Math.min(spec.maxSpeedKnots, Math.min(usableCap * 1.04, targetSpeedKnots));
+  }
 
   // If dead into the wind and NOT carrying tack momentum, boat stalls / backs gently
   if (rel.pointOfSail === 'vent_debout') {
-    targetSpeedKnots = isTacking ? Math.max(1.2, currentStw * 0.55) : -0.4;
+    if (isVoilier2) {
+      targetSpeedKnots = isTacking ? Math.max(2.2, currentStw * 0.78) : -0.25;
+    } else {
+      targetSpeedKnots = isTacking ? Math.max(1.2, currentStw * 0.55) : -0.4;
+    }
   }
 
   // Sail heel torque: strong close/beam winds heel monohulls more than catamarans,

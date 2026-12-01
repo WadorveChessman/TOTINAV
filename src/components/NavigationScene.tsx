@@ -1099,6 +1099,7 @@ export const NavigationScene: React.FC<NavigationSceneProps> = ({
                 onMouseLeave={() => (touchButtonsRef.current.trimOut = false)}
                 onTouchStart={() => (touchButtonsRef.current.trimOut = true)}
                 onTouchEnd={() => (touchButtonsRef.current.trimOut = false)}
+                onTouchCancel={() => (touchButtonsRef.current.trimOut = false)}
                 className="min-h-[34px] sm:min-h-[38px] rounded-lg bg-slate-800 px-2 sm:px-2.5 py-1 text-[11px] font-semibold text-slate-200 hover:bg-slate-700"
                 title="Choquer l'écoute (U)"
               >
@@ -1111,6 +1112,7 @@ export const NavigationScene: React.FC<NavigationSceneProps> = ({
                 onMouseLeave={() => (touchButtonsRef.current.trimIn = false)}
                 onTouchStart={() => (touchButtonsRef.current.trimIn = true)}
                 onTouchEnd={() => (touchButtonsRef.current.trimIn = false)}
+                onTouchCancel={() => (touchButtonsRef.current.trimIn = false)}
                 className="min-h-[34px] sm:min-h-[38px] rounded-lg bg-cyan-600 px-2 sm:px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-cyan-500"
                 title="Border l'écoute (I)"
               >
@@ -1142,6 +1144,7 @@ export const NavigationScene: React.FC<NavigationSceneProps> = ({
                 type="button"
                 onTouchStart={() => (touchButtonsRef.current.brake = true)}
                 onTouchEnd={() => (touchButtonsRef.current.brake = false)}
+                onTouchCancel={() => (touchButtonsRef.current.brake = false)}
                 onMouseDown={() => (touchButtonsRef.current.brake = true)}
                 onMouseUp={() => (touchButtonsRef.current.brake = false)}
                 onMouseLeave={() => (touchButtonsRef.current.brake = false)}
@@ -1153,6 +1156,7 @@ export const NavigationScene: React.FC<NavigationSceneProps> = ({
                 type="button"
                 onTouchStart={() => (touchButtonsRef.current.accel = true)}
                 onTouchEnd={() => (touchButtonsRef.current.accel = false)}
+                onTouchCancel={() => (touchButtonsRef.current.accel = false)}
                 onMouseDown={() => (touchButtonsRef.current.accel = true)}
                 onMouseUp={() => (touchButtonsRef.current.accel = false)}
                 onMouseLeave={() => (touchButtonsRef.current.accel = false)}
